@@ -256,6 +256,27 @@ func (s *Store) ListPolicies(ctx context.Context) ([]policy.Policy, error) {
 	return queryAll(ctx, s.db, scanPolicy, `SELECT `+policyColumns+` FROM policies ORDER BY name`)
 }
 
+// --- separation of duties ---
+
+func (s *Store) CreateSoDRule(ctx context.Context, r access.SoDRule) (access.SoDRule, error) {
+	if r.ID == "" {
+		r.ID = NewID("sod")
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO sod_rules (id, name, application_id, entitlement_a, entitlement_b, description, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		r.ID, r.Name, r.ApplicationID, r.EntitlementA, r.EntitlementB, r.Description, FormatTime(time.Now()))
+	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
+		return r, apperr.Validation{"applicationId": "unknown application"}
+	}
+	return r, conflict(err, "rule with this name")
+}
+
+func (s *Store) ListSoDRules(ctx context.Context) ([]access.SoDRule, error) {
+	return queryAll(ctx, s.db, func(r scanner) (access.SoDRule, error) {
+		var x access.SoDRule
+		return x, r.Scan(&x.ID, &x.Name, &x.ApplicationID, &x.EntitlementA, &x.EntitlementB, &x.Description)
+	}, `SELECT id, name, application_id, entitlement_a, entitlement_b, description FROM sod_rules ORDER BY name`)
+}
+
 // --- provisioned accounts ---
 
 const accountColumns = `id, identity_id, application_id, target_account_id, target_user_name, active, entitlements, last_synced_at`

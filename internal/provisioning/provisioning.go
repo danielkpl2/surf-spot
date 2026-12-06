@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -38,6 +39,9 @@ const (
 	StatusSucceeded  Status = "succeeded"
 	StatusFailed     Status = "failed"
 	StatusSuperseded Status = "superseded"
+	// StatusBlocked: desired access violates a separation-of-duties rule, so
+	// the target was not changed.
+	StatusBlocked Status = "blocked"
 )
 
 type Operation struct {
@@ -79,6 +83,7 @@ type Store interface {
 	ListPolicies(ctx context.Context) ([]policy.Policy, error)
 	ListGrants(ctx context.Context) ([]access.Grant, error)
 	ListApplications(ctx context.Context) ([]access.Application, error)
+	ListSoDRules(ctx context.Context) ([]access.SoDRule, error)
 	ListAccounts(ctx context.Context, identityID string) ([]Account, error)
 	UpsertAccount(ctx context.Context, a Account) error
 	CreateOperation(ctx context.Context, op Operation) (Operation, error)
@@ -235,6 +240,7 @@ type AppAccess struct {
 	Actual        *connector.Account `json:"actual"`
 	ActualError   string             `json:"actualError,omitempty"`
 	Record        *Account           `json:"record"`
+	Violations    []access.Violation `json:"violations"`
 	PendingAction OpType             `json:"pendingAction,omitempty"`
 	InSync        bool               `json:"inSync"`
 }
@@ -254,7 +260,7 @@ func (s *Service) Access(ctx context.Context, identityID string) (AccessView, er
 	}
 	view := AccessView{Identity: st.ident, Roles: st.roles, Applications: []AppAccess{}}
 	for _, app := range st.candidates() {
-		aa := AppAccess{Application: app}
+		aa := AppAccess{Application: app, Violations: nonNilViolations(access.ViolationsFor(st.violations, app.ID))}
 		if d, ok := st.desired[app.ID]; ok {
 			aa.Desired = &d
 		}
@@ -291,17 +297,19 @@ func (s *Service) CheckConnection(ctx context.Context, app access.Application) e
 }
 
 type state struct {
-	ident   identity.Identity
-	roles   []string
-	desired map[string]access.Desired
-	apps    map[string]access.Application
-	links   map[string]Account
+	ident      identity.Identity
+	violations []access.Violation
+	roles      []string
+	desired    map[string]access.Desired
+	apps       map[string]access.Application
+	links      map[string]Account
 }
 
 // catalog is the policy configuration shared by every identity in a run.
 type catalog struct {
 	engine *access.Engine
 	apps   map[string]access.Application
+	rules  []access.SoDRule
 }
 
 func (s *Service) loadCatalog(ctx context.Context) (*catalog, error) {
@@ -317,7 +325,11 @@ func (s *Service) loadCatalog(ctx context.Context) (*catalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &catalog{engine: access.NewEngine(policies, grants), apps: map[string]access.Application{}}
+	rules, err := s.store.ListSoDRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c := &catalog{engine: access.NewEngine(policies, grants), apps: map[string]access.Application{}, rules: rules}
 	for _, a := range apps {
 		c.apps[a.ID] = a
 	}
@@ -327,6 +339,7 @@ func (s *Service) loadCatalog(ctx context.Context) (*catalog, error) {
 func (c *catalog) state(ident identity.Identity, links []Account) *state {
 	st := &state{ident: ident, apps: c.apps, links: map[string]Account{}}
 	st.roles, st.desired = c.engine.Calculate(ident)
+	st.violations = access.CheckSoD(st.desired, c.rules)
 	for _, l := range links {
 		st.links[l.ApplicationID] = l
 	}
@@ -463,6 +476,9 @@ func (s *Service) reconcile(ctx context.Context, actor string, st *state, app ac
 		return op, err
 	}
 
+	if vs := access.ViolationsFor(st.violations, app.ID); len(vs) > 0 {
+		return s.block(ctx, actor, st, app, op, vs)
+	}
 	result, targetErr := s.execute(ctx, app, st.ident, desired, rec, &op)
 	now := time.Now()
 	op.CompletedAt = &now
@@ -500,6 +516,34 @@ func (s *Service) reconcile(ctx context.Context, actor string, st *state, app ac
 		}),
 	})
 	return op, err
+}
+
+// block records that provisioning was refused because desired access breaks
+// separation-of-duties rules. The target is not contacted: existing access is
+// left as it is until the conflict is resolved.
+func (s *Service) block(ctx context.Context, actor string, st *state, app access.Application, op Operation, vs []access.Violation) (Operation, error) {
+	now := time.Now()
+	op.Status, op.CompletedAt = StatusBlocked, &now
+	names := make([]string, len(vs))
+	for i, v := range vs {
+		names[i] = fmt.Sprintf("%q (%s + %s)", v.RuleName, v.Entitlements[0], v.Entitlements[1])
+	}
+	op.ErrorMessage = "blocked by separation-of-duties rule " + strings.Join(names, ", ")
+	if err := s.store.FinishOperation(ctx, op); err != nil {
+		return op, err
+	}
+	err := s.store.RecordAudit(ctx, audit.Event{
+		Actor: actor, Action: "provisioning.blocked", EntityType: "identity", EntityID: st.ident.ID,
+		Details: audit.Details(map[string]any{"operationId": op.ID, "applicationId": app.ID, "application": app.Name, "violations": vs}),
+	})
+	return op, err
+}
+
+func nonNilViolations(vs []access.Violation) []access.Violation {
+	if vs == nil {
+		return []access.Violation{}
+	}
+	return vs
 }
 
 // execute locates the target account, decides the action, and applies it,

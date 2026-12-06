@@ -14,6 +14,7 @@ const (
 	SeedPolicyEngineering = "pol_engineering"
 	SeedPolicyFinance     = "pol_finance"
 	SeedAliceID           = "idn_alice"
+	SeedSoDRuleID         = "sod_developer_finance"
 )
 
 // Seed inserts the demo data if missing. Existing rows (including edits made
@@ -39,6 +40,9 @@ func (s *Store) Seed(ctx context.Context, clientBaseURL string) error {
 			[]any{SeedPolicyEngineering, SeedRoleEngineering, now, now}},
 		{`INSERT OR IGNORE INTO policies (id, name, enabled, department, employment_status, role_id, created_at, updated_at) VALUES (?, 'Active Finance employees', 1, 'Finance', 'active', ?, ?, ?)`,
 			[]any{SeedPolicyFinance, SeedRoleFinance, now, now}},
+		{`INSERT OR IGNORE INTO sod_rules (id, name, application_id, entitlement_a, entitlement_b, description, created_at)
+			VALUES (?, 'Developers cannot hold finance access', ?, 'developer', 'finance', 'People who change code must not also approve payments.', ?)`,
+			[]any{SeedSoDRuleID, SeedAppID, now}},
 		{`INSERT OR IGNORE INTO identities (id, user_name, given_name, family_name, email, department, job_title, employment_status, created_at, updated_at)
 			VALUES (?, 'alice@example.test', 'Alice', 'Smith', 'alice@example.test', 'Engineering', 'Software Engineer', 'active', ?, ?)`,
 			[]any{SeedAliceID, now, now}},

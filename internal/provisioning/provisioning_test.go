@@ -9,6 +9,7 @@ import (
 	"github.com/danielkpl2/surf-spot/internal/apperr"
 	"github.com/danielkpl2/surf-spot/internal/connector"
 	"github.com/danielkpl2/surf-spot/internal/identity"
+	"github.com/danielkpl2/surf-spot/internal/policy"
 	"github.com/danielkpl2/surf-spot/internal/provisioning"
 	"github.com/danielkpl2/surf-spot/internal/storage/sqlite"
 	"github.com/danielkpl2/surf-spot/internal/testenv"
@@ -243,5 +244,31 @@ func TestAccessViewComparesDesiredAndActual(t *testing.T) {
 	view, _ = env.Provisioning.Access(ctx, alice)
 	if app := view.Applications[0]; app.Actual == nil || !app.InSync {
 		t.Fatalf("after provisioning: %+v", app)
+	}
+}
+
+func TestSoDViolationBlocksProvisioning(t *testing.T) {
+	env := testenv.New(t)
+	assertOp(t, provision(t, env), provisioning.OpCreate, provisioning.StatusSucceeded)
+
+	// A second policy would give Engineering staff the finance role too:
+	// developer + finance breaks the seeded SoD rule.
+	if _, err := env.Store.CreatePolicy(ctx, policy.Policy{Name: "Engineers get finance", Enabled: true, Department: "Engineering", RoleID: sqlite.SeedRoleFinance}); err != nil {
+		t.Fatal(err)
+	}
+	blocked := provision(t, env)
+	if blocked.Status != provisioning.StatusBlocked || blocked.ErrorMessage == "" {
+		t.Fatalf("expected blocked operation, got %+v", blocked)
+	}
+	if got := target(t, env); !slices.Equal(got.Entitlements, []string{"developer"}) {
+		t.Fatalf("target changed despite SoD block: %+v", got)
+	}
+	view, err := env.Provisioning.Access(ctx, alice)
+	if err != nil || len(view.Applications[0].Violations) != 1 {
+		t.Fatalf("access view violations: %+v %v", view.Applications, err)
+	}
+	events, _ := env.Store.ListAudit(ctx, auditQuery(alice))
+	if !hasAction(events, "provisioning.blocked") {
+		t.Fatal("blocked operation not audited")
 	}
 }
