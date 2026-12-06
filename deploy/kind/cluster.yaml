@@ -1,0 +1,13 @@
+# kind create cluster --name surfspot --config deploy/kind/cluster.yaml
+# NodePorts 30080/30081 are published on localhost:8080/8081 (stop docker compose first).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30080
+        hostPort: 8080
+        listenAddress: 127.0.0.1
+      - containerPort: 30081
+        hostPort: 8081
+        listenAddress: 127.0.0.1

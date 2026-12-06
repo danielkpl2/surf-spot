@@ -1,0 +1,88 @@
+# The SurfSpot platform (API + embedded UI + optional outbox worker). Single
+# replica on SQLite; see docs/architecture.md for what changes to scale out.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: platform-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: platform
+  labels:
+    app.kubernetes.io/name: platform
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: platform
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: platform
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: platform
+          image: surfspot-platform:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: CLIENT_BASE_URL # in-cluster DNS name of the client Service
+              value: http://simulated-client.surfspot.svc.cluster.local:8081/scim/v2
+            - name: CLIENT_CONSOLE_URL # what a browser on the host uses (kind port mapping)
+              value: http://localhost:8081/
+            - name: AUTO_PROVISION
+              value: "true"
+          envFrom:
+            - secretRef:
+                name: scim-token
+          readinessProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 48Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: platform-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: platform
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: platform
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      nodePort: 30080

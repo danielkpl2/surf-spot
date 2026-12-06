@@ -1,0 +1,84 @@
+# The simulated target application ("Company Portal"). SQLite on a PVC means
+# a single replica with the Recreate strategy (no two pods on one database).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: simulated-client-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simulated-client
+  labels:
+    app.kubernetes.io/name: simulated-client
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: simulated-client
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: simulated-client
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: simulated-client
+          image: surfspot-simulated-client:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8081
+          env:
+            - name: CLIENT_BASE_URL
+              value: http://localhost:8081/scim/v2
+          envFrom:
+            - secretRef:
+                name: scim-token
+          readinessProbe:
+            httpGet: { path: /metrics, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /metrics, port: http }
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 25m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: simulated-client-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: simulated-client
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: simulated-client
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+      nodePort: 30081

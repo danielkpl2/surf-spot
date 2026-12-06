@@ -1,0 +1,18 @@
+# kubectl apply -k deploy/k8s
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: surfspot
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: surfspot
+    includeSelectors: false
+resources:
+  - namespace.yaml
+  - simulated-client.yaml
+  - platform.yaml
+secretGenerator:
+  # Demo-only token shared by both services. In a real cluster this would come
+  # from a secrets manager (e.g. External Secrets) instead of the repository.
+  - name: scim-token
+    literals:
+      - SCIM_TOKEN=surfspot-demo-token
