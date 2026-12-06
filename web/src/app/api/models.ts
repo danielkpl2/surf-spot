@@ -91,7 +91,7 @@ export interface ProvisionedAccount {
 }
 
 export type OpType = 'reconcile' | 'create' | 'update' | 'deactivate' | 'noop';
-export type OpStatus = 'pending' | 'succeeded' | 'failed' | 'superseded';
+export type OpStatus = 'pending' | 'succeeded' | 'failed' | 'superseded' | 'blocked';
 
 export interface Operation {
   id: string;
@@ -113,12 +113,29 @@ export interface ProvisionResult {
   operations: Operation[];
 }
 
+export interface SoDRule {
+  id: string;
+  name: string;
+  applicationId: string;
+  entitlementA: string;
+  entitlementB: string;
+  description: string;
+}
+
+export interface Violation {
+  ruleId: string;
+  ruleName: string;
+  applicationId: string;
+  entitlements: [string, string];
+}
+
 export interface AppAccess {
   application: Application;
   desired: Desired | null;
   actual: TargetAccount | null;
   actualError?: string;
   record: ProvisionedAccount | null;
+  violations: Violation[];
   pendingAction?: OpType;
   inSync: boolean;
 }
@@ -160,10 +177,16 @@ export interface IdentityEvaluation {
   name: string;
   roles: string[];
   pending: PendingChange[];
+  violations: Violation[];
 }
 
 export interface EvaluationResponse {
-  evaluation: { identities: number; inSync: number; needsChange: IdentityEvaluation[] };
+  evaluation: {
+    identities: number;
+    inSync: number;
+    violations: number;
+    needsChange: IdentityEvaluation[];
+  };
   evaluatedAt: string;
   durationMicros: number;
 }
@@ -189,6 +212,7 @@ export interface Impact {
   rolesBefore: string[];
   rolesAfter: string[];
   changes: AccessChange[];
+  newViolations: Violation[];
 }
 
 export interface Simulation {
@@ -196,6 +220,7 @@ export interface Simulation {
   affected: Impact[];
   gains: number;
   losses: number;
+  newViolations: number;
 }
 
 export type PolicyInput = Pick<

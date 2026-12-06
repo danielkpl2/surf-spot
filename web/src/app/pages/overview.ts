@@ -62,6 +62,9 @@ import {
         Evaluated {{ ev.evaluation.identities }} identities against all policies in
         {{ ev.durationMicros }} µs, compared with SurfSpot's provisioning records (Provision then
         reads each target live). {{ ev.evaluation.inSync }} in sync.
+        @if (ev.evaluation.violations) {
+          <span class="badge blocked">{{ ev.evaluation.violations }} with SoD violations</span>
+        }
       </p>
       @if (ev.evaluation.needsChange.length) {
         <table>
@@ -80,6 +83,14 @@ import {
                 </td>
                 <td>{{ e.roles.length }}</td>
                 <td>
+                  @for (v of e.violations; track v.ruleId) {
+                    <div>
+                      <span class="badge blocked">SoD</span> {{ v.ruleName }} ({{
+                        v.entitlements[0]
+                      }}
+                      + {{ v.entitlements[1] }})
+                    </div>
+                  }
                   @for (c of e.pending; track c.applicationId) {
                     <div>
                       <span class="badge pending">{{ c.action }}</span>

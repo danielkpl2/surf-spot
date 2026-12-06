@@ -318,3 +318,12 @@ ul.plain li {
 .card.impact h3 {
   margin-top: 0;
 }
+
+.badge.blocked {
+  background: #fbefff;
+  color: #8250df;
+}
+.card.violation {
+  border-color: #8250df;
+  background: #fbefff;
+}

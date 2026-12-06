@@ -10,6 +10,7 @@ import {
   PolicyInput,
   Role,
   Simulation,
+  SoDRule,
 } from '../api/models';
 
 /** A proposed change awaiting confirmation, with its simulated impact. */
@@ -175,6 +176,36 @@ interface Proposal {
       </table>
     }
 
+    <h2>Separation-of-duties rules</h2>
+    @if (sodRules.hasValue()) {
+      <table>
+        <thead>
+          <tr>
+            <th>Rule</th>
+            <th>Application</th>
+            <th>Conflicting entitlements</th>
+            <th>Why</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of sodRules.value(); track r.id) {
+            <tr>
+              <td>{{ r.name }}</td>
+              <td>{{ appName(r.applicationId) }}</td>
+              <td>
+                <strong>{{ r.entitlementA }}</strong> + <strong>{{ r.entitlementB }}</strong>
+              </td>
+              <td class="small">{{ r.description }}</td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="4" class="muted">No rules.</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+
     <h2>Roles</h2>
     @if (roles.hasValue()) {
       <table>
@@ -218,6 +249,7 @@ export class PoliciesPage {
   protected readonly policies = httpResource<Policy[]>(() => '/api/policies');
   protected readonly roles = httpResource<Role[]>(() => '/api/roles');
   private readonly apps = httpResource<Application[]>(() => '/api/applications');
+  protected readonly sodRules = httpResource<SoDRule[]>(() => '/api/sod-rules');
 
   protected readonly roleList = computed(() => (this.roles.hasValue() ? this.roles.value() : []));
   private readonly roleNamesById = computed(

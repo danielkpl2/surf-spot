@@ -86,6 +86,16 @@ import { IdentityForm } from './identity-form';
       <h2>Access: should have vs actually has</h2>
       @if (access.hasValue()) {
         @let view = access.value();
+        @for (a of view.applications; track a.application.id) {
+          @for (v of a.violations; track v.ruleId) {
+            <div class="card violation">
+              <strong>Separation-of-duties violation:</strong> “{{ v.ruleName }}” —
+              {{ a.application.name }} would grant both <strong>{{ v.entitlements[0] }}</strong> and
+              <strong>{{ v.entitlements[1] }}</strong>. Provisioning is blocked for this application
+              until a policy or role changes.
+            </div>
+          }
+        }
         <p>
           Evaluated roles:
           @for (r of view.roles; track r) {
@@ -148,7 +158,9 @@ import { IdentityForm } from './identity-form';
                   }
                 </td>
                 <td>
-                  @if (a.actualError) {
+                  @if (a.violations.length) {
+                    <span class="badge blocked">blocked (SoD)</span>
+                  } @else if (a.actualError) {
                     <span class="badge failed">unknown</span>
                   } @else if (a.inSync) {
                     <span class="badge succeeded">in sync</span>

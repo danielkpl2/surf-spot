@@ -84,7 +84,13 @@ import { Application, Identity, OpStatus, Operation } from '../api/models';
 })
 export class OperationsPage {
   private readonly api = inject(Api);
-  protected readonly statuses: OpStatus[] = ['failed', 'succeeded', 'superseded', 'pending'];
+  protected readonly statuses: OpStatus[] = [
+    'failed',
+    'blocked',
+    'succeeded',
+    'superseded',
+    'pending',
+  ];
   protected readonly status = signal('');
   protected readonly busy = signal(false);
   protected readonly message = signal('');
