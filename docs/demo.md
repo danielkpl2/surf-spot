@@ -81,6 +81,14 @@ the retry request; actor and timestamp on each.
 - **Overview → Batch policy evaluation**: every identity evaluated in microseconds against
   SurfSpot's records, with the pending change per identity; **Provision all** reconciles them.
 
+## 9. Separation of duties
+
+- **Roles & policies** lists the rule "Developers cannot hold finance access".
+- **New policy**: Engineering → role `finance` → **Preview impact**: the preview warns Alice would
+  break the rule. Apply anyway, open Alice, **Provision** → `blocked` with the rule named; the
+  access table shows *blocked (SoD)* and Company Portal still has only `developer`.
+- Disable the new policy (preview shows the violation disappears) and Provision → back in sync.
+
 ## Optional extras
 
 - **Drift**: `curl -s -XPATCH -H 'Authorization: Bearer surfspot-demo-token' -H 'Content-Type: application/scim+json' localhost:8081/scim/v2/Users/<id> -d '{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"active","value":true}]}'`

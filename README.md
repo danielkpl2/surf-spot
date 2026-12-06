@@ -57,6 +57,8 @@ Full version with talking points and a curl-only variant: [docs/demo.md](docs/de
 7. **Audit** — Operations and Audit pages show every change, who made it, and the outcome.
 8. **What-if** — Roles & policies → **Disable…** on a policy previews who loses what; **New
    policy** previews the impact before creating it. Overview → batch evaluation and **Provision all**.
+9. **Separation of duties** — New policy "Engineering → finance" → the preview warns Alice would
+   hold `developer` + `finance`; Apply, Provision → `blocked`, Company Portal unchanged.
 
 ## How it works
 
@@ -67,6 +69,11 @@ Full version with talking points and a curl-only variant: [docs/demo.md](docs/de
   identity at once against the provisioning records, or compare desired access under the current
   policies with a proposed change ("disabling this policy removes `developer` from 1 person").
   The UI previews the impact of every policy change before saving it.
+- **Separation of duties** (`internal/access/sod.go`): rules name two entitlements no one may
+  hold together in an application (seeded: `developer` + `finance` in Company Portal). If desired
+  access would break a rule, provisioning for that application is **blocked** (operation status
+  `blocked`, audited, target untouched); violations show in the access view, batch evaluation and
+  policy impact previews.
 - **Desired access** (`internal/access`): roles map to entitlements per application;
   entitlements from several roles on one application are merged into a sorted set. Applications
   with no matching role should have no active account.
@@ -112,6 +119,7 @@ patch operations, the enterprise extension. This is SCIM-shaped, not certified c
 | `GET/POST /api/roles` | roles with grants `[{applicationId, entitlement}]` |
 | `GET/POST /api/policies`, `PUT /api/policies/{id}` | policies |
 | `POST /api/policies/simulate` | what-if: who would gain/lose which entitlements if this policy were created (no `id`) or replaced (`id`); saves nothing |
+| `GET/POST /api/sod-rules` | separation-of-duties rules `{name, applicationId, entitlementA, entitlementB, description}` |
 | `GET /api/evaluation` | batch: evaluate every identity, compare desired access with provisioning records |
 | `POST /api/provision` | reconcile every identity (policy catalog loaded once) |
 | `GET/POST /api/applications`, `GET /api/applications/{id}/status` | applications; live connection check |
