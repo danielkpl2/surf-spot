@@ -95,6 +95,11 @@ Full version with talking points and a curl-only variant: [docs/demo.md](docs/de
   the same identity, reconciles, and on failure retries with exponential backoff (2 s doubling to
   60 s); after 6 attempts the event is dead-lettered. The Operations page shows the outbox.
   Synchronous **Provision** still works; both paths share one reconciliation function.
+- **Observability** (`internal/obs`, no dependencies): every request gets an `X-Request-ID`
+  (an inbound one is kept), returned in the response, logged, and forwarded on outbound SCIM calls,
+  so one ID traces a provisioning run across both services (worker runs use `evt-<seq>-<attempt>`).
+  `GET /metrics` (Prometheus text format) on both services: HTTP requests/latency by route
+  pattern, SCIM latency by method/status, provisioning outcomes, outbox depth.
 - **Retry** marks the failed operation `superseded` and reconciles again with the *current*
   identity and policies — it never replays a stale request.
 - **Connector** (`internal/connector`): a protocol-neutral interface; the SCIM implementation
@@ -140,6 +145,7 @@ patch operations, the enterprise extension. This is SCIM-shaped, not certified c
 | `GET /api/operations?identityId=&status=&limit=` | operation log (newest first) |
 | `POST /api/operations/{id}/retry` | retry a failed operation (`409` if not failed) |
 | `GET /api/audit?entityType=&entityId=&limit=` | audit log (newest first) |
+| `GET /metrics` | Prometheus metrics (also on the simulated client) |
 | `GET /api/outbox?status=&limit=` | outbox events, counts per status, whether the worker is on |
 
 Errors are `{"error": "...", "fields": {...}}` with `400`/`404`/`409`/`500`. The audit actor

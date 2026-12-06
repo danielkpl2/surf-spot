@@ -137,6 +137,14 @@ can only skip policies that cannot match; `TestEngineMatchesBruteForce` checks e
 the naive implementation. Remaining cost is mostly per-identity map allocation (≈20 allocs per
 identity in batch), which would be the next target (reuse buffers, slice-based results).
 
+Metrics (`GET /metrics`, Prometheus text format, hand-written registry in `internal/obs`):
+`surfspot_http_requests_total{method,route,status}`, `surfspot_http_request_duration_seconds{route}`,
+`surfspot_scim_request_duration_seconds{method,status}`, `surfspot_provisioning_operations_total{operation,status}`,
+`surfspot_outbox_events{status}`. Routes are labelled by `ServeMux` pattern
+(`POST /api/identities/{id}/provision`), not raw path, to bound cardinality. Request IDs
+(`X-Request-ID`) are propagated platform → SCIM client and appear in both services' logs. With
+OpenTelemetry these would become trace/span IDs and OTLP metrics; the call sites stay the same.
+
 Live profiling: set `PLATFORM_DEBUG_ADDR=127.0.0.1:6060` to serve `net/http/pprof` on a separate
 localhost listener, e.g. `go tool pprof http://127.0.0.1:6060/debug/pprof/profile?seconds=10`.
 

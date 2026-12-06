@@ -103,9 +103,16 @@ deactivation (the next write) succeeds. Retry then fixes Alice.
 ## 11. Event-driven provisioning (optional, restart needed)
 
 Start with `AUTO_PROVISION=true make run`. Edit Alice (e.g. job title) and save — without
-clicking Provision, Company Portal updates within ~1 s. Click **Fail next write** on the client
-page with `{"count":2}` via curl, edit again: Operations → outbox shows the event retried with
-backoff and completed on a later attempt.
+clicking Provision, Company Portal updates within ~1 s. Then run
+`curl -XPOST localhost:8081/admin/fail-next -d '{"count":2}'` and edit again: Operations → outbox
+shows the event failed, was retried with backoff, and completed on a later attempt.
+
+## 12. Observability
+
+`curl -s -XPOST -H 'X-Request-ID: demo-123' localhost:8080/api/identities/idn_alice/provision` —
+the same `request_id=demo-123` appears in the platform's and the client's logs.
+`curl -s localhost:8080/metrics | grep surfspot_` shows request, SCIM latency and provisioning
+outcome metrics.
 
 ## Optional extras
 
