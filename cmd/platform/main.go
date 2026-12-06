@@ -57,7 +57,8 @@ func run(log *slog.Logger) error {
 		}
 		return scimconnector.New(app.BaseURL, token, httpClient), nil
 	}
-	api := httpapi.New(store, identity.NewService(store), provisioning.NewService(store, connectFn), log)
+	prov := provisioning.NewService(store, connectFn)
+	api := httpapi.New(store, identity.NewService(store), prov, log)
 	mux := http.NewServeMux()
 	api.Routes(mux)
 	mux.Handle("/", httpapi.SPA(web.Assets()))
@@ -66,8 +67,26 @@ func run(log *slog.Logger) error {
 		go serveDebug(log, debugAddr)
 	}
 
+	// AUTO_PROVISION=true runs the outbox worker: identity and policy changes
+	// are provisioned automatically (with retries) instead of only on demand.
+	var workerDone chan struct{}
+	if api.AutoProvision = os.Getenv("AUTO_PROVISION") == "true"; api.AutoProvision {
+		workerDone = make(chan struct{})
+		go func() {
+			defer close(workerDone)
+			if err := provisioning.NewWorker(prov, store, log).Run(ctx); err != nil {
+				log.Error("provisioning worker failed", "err", err)
+			}
+		}()
+	}
+
 	srv := &http.Server{Addr: addr, Handler: httpapi.LogRequests(log, mux), ReadHeaderTimeout: 5 * time.Second}
-	return serve(ctx, log, srv, "platform", "db", dbPath)
+	err = serve(ctx, log, srv, "platform", "db", dbPath, "autoProvision", api.AutoProvision)
+	if workerDone != nil {
+		stop() // stop the worker even if the server failed
+		<-workerDone
+	}
+	return err
 }
 
 // serveDebug exposes net/http/pprof on its own listener (e.g.

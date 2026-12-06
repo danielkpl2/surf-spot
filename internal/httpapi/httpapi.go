@@ -25,6 +25,9 @@ import (
 const DefaultActor = "demo-user"
 
 type API struct {
+	// AutoProvision reports whether the outbox worker is running.
+	AutoProvision bool
+
 	store        *sqlite.Store
 	identities   *identity.Service
 	provisioning *provisioning.Service
@@ -65,6 +68,7 @@ func (a *API) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/operations", a.listOperations)
 	mux.HandleFunc("POST /api/operations/{id}/retry", a.retry)
 	mux.HandleFunc("GET /api/audit", a.listAudit)
+	mux.HandleFunc("GET /api/outbox", a.listOutbox)
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, errorBody{Error: "no such endpoint"})
@@ -393,6 +397,21 @@ func (a *API) listAudit(w http.ResponseWriter, r *http.Request) {
 	respond(a, w, http.StatusOK)(a.store.ListAudit(r.Context(), audit.Query{
 		EntityType: q.Get("entityType"), EntityID: q.Get("entityId"), Limit: atoi(q.Get("limit")),
 	}))
+}
+
+func (a *API) listOutbox(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	events, err := a.store.ListEvents(r.Context(), q.Get("status"), atoi(q.Get("limit")))
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	counts, err := a.store.EventCounts(r.Context())
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"autoProvision": a.AutoProvision, "counts": counts, "events": events})
 }
 
 // --- helpers ---
