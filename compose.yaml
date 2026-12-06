@@ -1,0 +1,43 @@
+# docker compose up --build   →  platform http://localhost:8080, client http://localhost:8081
+name: surfspot
+
+services:
+  simulated-client:
+    build:
+      context: .
+      target: simulated-client
+    image: surfspot-simulated-client:local
+    environment:
+      SCIM_TOKEN: ${SCIM_TOKEN:-surfspot-demo-token}
+      # Public URL used in SCIM meta.location; the platform reaches it as http://simulated-client:8081.
+      CLIENT_BASE_URL: http://localhost:8081/scim/v2
+    ports:
+      - "8081:8081"
+    volumes:
+      - client-data:/data
+    restart: unless-stopped
+
+  platform:
+    build:
+      context: .
+      target: platform
+    image: surfspot-platform:local
+    environment:
+      SCIM_TOKEN: ${SCIM_TOKEN:-surfspot-demo-token}
+      # Container-to-container URL of the client's SCIM API (seeded into the Company Portal application).
+      CLIENT_BASE_URL: http://simulated-client:8081/scim/v2
+      # Browser-facing URL of the client's own page (for links in the dashboard).
+      CLIENT_CONSOLE_URL: http://localhost:8081/
+      AUTO_PROVISION: ${AUTO_PROVISION:-false}
+    ports:
+      - "8080:8080"
+    volumes:
+      - platform-data:/data
+    depends_on:
+      simulated-client:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  platform-data:
+  client-data:

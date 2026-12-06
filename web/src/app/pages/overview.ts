@@ -127,7 +127,7 @@ import {
         @for (a of applications.value(); track a.id) {
           <li>
             {{ a.name }} ({{ a.type }}) —
-            <a [href]="clientUrl(a.baseUrl)" target="_blank" rel="noopener"
+            <a [href]="clientUrl(a.baseUrl, a.consoleUrl)" target="_blank" rel="noopener"
               >open the client's own page ↗</a
             >
           </li>
@@ -185,8 +185,8 @@ export class OverviewPage {
       ),
   );
 
-  protected clientUrl(baseUrl: string): string {
-    return clientPageUrl(baseUrl);
+  protected clientUrl(baseUrl: string, consoleUrl?: string): string {
+    return clientPageUrl(baseUrl, consoleUrl);
   }
 
   protected appName(id: string): string {

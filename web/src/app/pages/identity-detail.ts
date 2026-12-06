@@ -152,7 +152,7 @@ import { IdentityForm } from './identity-form';
                   {{ a.application.name }}<br />
                   <a
                     class="small"
-                    [href]="clientUrl(a.application.baseUrl)"
+                    [href]="clientUrl(a.application.baseUrl, a.application.consoleUrl)"
                     target="_blank"
                     rel="noopener"
                     >open client page ↗</a
@@ -329,8 +329,8 @@ export class IdentityDetailPage {
     return ids.map((id) => this.roleName(id)).join(', ');
   }
 
-  protected clientUrl(baseUrl: string): string {
-    return clientPageUrl(baseUrl);
+  protected clientUrl(baseUrl: string, consoleUrl?: string): string {
+    return clientPageUrl(baseUrl, consoleUrl);
   }
 
   protected provision(): Promise<void> {

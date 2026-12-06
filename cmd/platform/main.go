@@ -37,6 +37,7 @@ func run(log *slog.Logger) error {
 	dbPath := env("PLATFORM_DB", "data/platform.db")
 	clientURL := env("CLIENT_BASE_URL", "http://localhost:8081/scim/v2")
 	token := env("SCIM_TOKEN", "surfspot-demo-token")
+	consoleURL := os.Getenv("CLIENT_CONSOLE_URL") // browser URL of the client's page, if not the SCIM origin
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -47,7 +48,7 @@ func run(log *slog.Logger) error {
 	}
 	defer db.Close()
 	store := sqlite.NewStore(db)
-	if err := store.Seed(ctx, clientURL); err != nil {
+	if err := store.Seed(ctx, clientURL, consoleURL); err != nil {
 		return err
 	}
 

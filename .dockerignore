@@ -1,0 +1,12 @@
+.git
+.github
+bin
+data
+docs/surfspot-spec.md
+web/node_modules
+web/.angular
+web/dist
+**/.DS_Store
+.env
+.env.*
+!.env.example

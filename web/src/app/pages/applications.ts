@@ -62,7 +62,7 @@ export class ConnectionStatusBadge {
               <td>{{ a.enabled ? 'yes' : 'no' }}</td>
               <td><app-connection-status [appId]="a.id" /></td>
               <td>
-                <a [href]="clientUrl(a.baseUrl)" target="_blank" rel="noopener"
+                <a [href]="clientUrl(a.baseUrl, a.consoleUrl)" target="_blank" rel="noopener"
                   >open client page ↗</a
                 >
               </td>
@@ -76,7 +76,7 @@ export class ConnectionStatusBadge {
 export class ApplicationsPage {
   protected readonly applications = httpResource<Application[]>(() => '/api/applications');
 
-  protected clientUrl(baseUrl: string): string {
-    return clientPageUrl(baseUrl);
+  protected clientUrl(baseUrl: string, consoleUrl?: string): string {
+    return clientPageUrl(baseUrl, consoleUrl);
   }
 }

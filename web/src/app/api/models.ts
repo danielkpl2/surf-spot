@@ -29,6 +29,7 @@ export interface Application {
   name: string;
   type: string;
   baseUrl: string;
+  consoleUrl?: string;
   enabled: boolean;
   createdAt: string;
   updatedAt: string;

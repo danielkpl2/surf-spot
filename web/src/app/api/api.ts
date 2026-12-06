@@ -83,8 +83,11 @@ export function describeError(err: unknown): { message: string; fields: Record<s
   return { message: err instanceof Error ? err.message : String(err), fields: {} };
 }
 
-/** The simulated client's own page, derived from its SCIM base URL. */
-export function clientPageUrl(baseUrl: string): string {
+/** The application's own page: its console URL, else the origin of its SCIM base URL. */
+export function clientPageUrl(baseUrl: string, consoleUrl?: string): string {
+  if (consoleUrl) {
+    return consoleUrl;
+  }
   try {
     return new URL(baseUrl).origin + '/';
   } catch {

@@ -17,7 +17,7 @@ func TestSeedIsIdempotentAndKeepsEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := sqlite.NewStore(db)
-	if err := store.Seed(ctx, "http://localhost:8081/scim/v2"); err != nil {
+	if err := store.Seed(ctx, "http://localhost:8081/scim/v2", ""); err != nil {
 		t.Fatal(err)
 	}
 	alice, _ := store.GetIdentity(ctx, sqlite.SeedAliceID)
@@ -34,7 +34,7 @@ func TestSeedIsIdempotentAndKeepsEdits(t *testing.T) {
 	}
 	defer db.Close()
 	store = sqlite.NewStore(db)
-	if err := store.Seed(ctx, "http://localhost:8081/scim/v2"); err != nil {
+	if err := store.Seed(ctx, "http://localhost:8081/scim/v2", ""); err != nil {
 		t.Fatal(err)
 	}
 	ids, _ := store.ListIdentities(ctx)

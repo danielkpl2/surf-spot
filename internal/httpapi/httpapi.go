@@ -336,15 +336,16 @@ func (a *API) listApplications(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) createApplication(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Name    string `json:"name"`
-		Type    string `json:"type"`
-		BaseURL string `json:"baseUrl"`
-		Enabled *bool  `json:"enabled"`
+		Name       string `json:"name"`
+		Type       string `json:"type"`
+		BaseURL    string `json:"baseUrl"`
+		ConsoleURL string `json:"consoleUrl"`
+		Enabled    *bool  `json:"enabled"`
 	}
 	if !a.decode(w, r, &in) {
 		return
 	}
-	app := access.Application{Name: strings.TrimSpace(in.Name), Type: in.Type, BaseURL: strings.TrimSpace(in.BaseURL), Enabled: in.Enabled == nil || *in.Enabled}
+	app := access.Application{Name: strings.TrimSpace(in.Name), Type: in.Type, BaseURL: strings.TrimSpace(in.BaseURL), ConsoleURL: strings.TrimSpace(in.ConsoleURL), Enabled: in.Enabled == nil || *in.Enabled}
 	if app.Type == "" {
 		app.Type = "scim"
 	}

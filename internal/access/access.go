@@ -16,13 +16,16 @@ import (
 
 // Application is a connected target system.
 type Application struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Type      string    `json:"type"`
-	BaseURL   string    `json:"baseUrl"`
-	Enabled   bool      `json:"enabled"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Type    string `json:"type"`
+	BaseURL string `json:"baseUrl"`
+	// ConsoleURL is the browser-facing URL of the application's own UI
+	// (optional; defaults to the origin of BaseURL).
+	ConsoleURL string    `json:"consoleUrl,omitempty"`
+	Enabled    bool      `json:"enabled"`
+	CreatedAt  time.Time `json:"createdAt"`
+	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
 func (a Application) Validate() error {

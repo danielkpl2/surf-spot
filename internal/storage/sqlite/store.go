@@ -126,12 +126,12 @@ func (s *Store) ListIdentities(ctx context.Context) ([]identity.Identity, error)
 
 // --- applications ---
 
-const applicationColumns = `id, name, type, base_url, enabled, created_at, updated_at`
+const applicationColumns = `id, name, type, base_url, console_url, enabled, created_at, updated_at`
 
 func scanApplication(r scanner) (access.Application, error) {
 	var a access.Application
 	var created, updated string
-	err := r.Scan(&a.ID, &a.Name, &a.Type, &a.BaseURL, &a.Enabled, &created, &updated)
+	err := r.Scan(&a.ID, &a.Name, &a.Type, &a.BaseURL, &a.ConsoleURL, &a.Enabled, &created, &updated)
 	a.CreatedAt, a.UpdatedAt = ParseTime(created), ParseTime(updated)
 	return a, err
 }
@@ -142,8 +142,8 @@ func (s *Store) CreateApplication(ctx context.Context, a access.Application) (ac
 		a.ID = NewID("app")
 	}
 	a.CreatedAt, a.UpdatedAt = now, now
-	_, err := s.db.ExecContext(ctx, `INSERT INTO applications (id, name, type, base_url, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, a.Name, a.Type, a.BaseURL, a.Enabled, FormatTime(now), FormatTime(now))
+	_, err := s.db.ExecContext(ctx, `INSERT INTO applications (id, name, type, base_url, console_url, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.Name, a.Type, a.BaseURL, a.ConsoleURL, a.Enabled, FormatTime(now), FormatTime(now))
 	return a, conflict(err, "application with this name")
 }
 

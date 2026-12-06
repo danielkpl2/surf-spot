@@ -66,7 +66,7 @@ func New(t *testing.T) *Env {
 	}
 	t.Cleanup(func() { db.Close() })
 	store := sqlite.NewStore(db)
-	if err := store.Seed(ctx, client.URL+"/scim/v2"); err != nil {
+	if err := store.Seed(ctx, client.URL+"/scim/v2", ""); err != nil {
 		t.Fatal(err)
 	}
 

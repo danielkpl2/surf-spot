@@ -21,8 +21,10 @@ const (
 )
 
 // Seed inserts the demo data if missing. Existing rows (including edits made
-// during a demo) are left untouched.
-func (s *Store) Seed(ctx context.Context, clientBaseURL string) error {
+// during a demo) are left untouched, except that the Company Portal's SCIM and
+// console URLs follow the current configuration (they differ between local,
+// Docker and Kubernetes runs). consoleURL may be empty.
+func (s *Store) Seed(ctx context.Context, clientBaseURL, consoleURL string) error {
 	now := FormatTime(time.Now())
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -35,6 +37,7 @@ func (s *Store) Seed(ctx context.Context, clientBaseURL string) error {
 	}{
 		{`INSERT OR IGNORE INTO applications (id, name, type, base_url, enabled, created_at, updated_at) VALUES (?, 'Company Portal', 'scim', ?, 1, ?, ?)`,
 			[]any{SeedAppID, clientBaseURL, now, now}},
+		{`UPDATE applications SET base_url = ?, console_url = ? WHERE id = ?`, []any{clientBaseURL, consoleURL, SeedAppID}},
 		{`INSERT OR IGNORE INTO roles (id, name, description) VALUES (?, 'engineering', 'Engineering staff')`, []any{SeedRoleEngineering}},
 		{`INSERT OR IGNORE INTO roles (id, name, description) VALUES (?, 'finance', 'Finance staff')`, []any{SeedRoleFinance}},
 		{`INSERT OR IGNORE INTO role_entitlements (role_id, application_id, entitlement) VALUES (?, ?, 'developer')`, []any{SeedRoleEngineering, SeedAppID}},
