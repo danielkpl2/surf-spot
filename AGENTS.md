@@ -67,6 +67,6 @@ cd web && npx prettier --write "src/**/*.{ts,css,html}"
 
 ## Git
 
-- Repo name `surf-spot`, module `github.com/danielkpl2/surf-spot`, branch `main`. No remote yet; don't push unless asked.
+- Repo `https://github.com/danielkpl2/surf-spot` (private, remote `origin`), module `github.com/danielkpl2/surf-spot`, branch `main`. Don't push unless asked.
 - Commit messages: short, descriptive. NEVER add `Co-Authored-By:` trailers, "Generated with ..." lines, or any tool/AI attribution.
 - Never commit `.env` files, SQLite databases, or `docs/surfspot-spec.md`.
