@@ -10,10 +10,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/danielkpl2/surf-spot/internal/connector"
+	"github.com/danielkpl2/surf-spot/internal/obs"
 	"github.com/danielkpl2/surf-spot/internal/scim"
 )
 
@@ -24,6 +26,20 @@ type Client struct {
 	baseURL string
 	token   string
 	http    *http.Client
+	metrics *obs.Registry
+}
+
+// MetricSCIMDuration records outbound SCIM latency by method and status.
+const MetricSCIMDuration = "surfspot_scim_request_duration_seconds"
+
+func RegisterMetrics(reg *obs.Registry) {
+	reg.Histogram(MetricSCIMDuration, "Outbound SCIM request latency by HTTP method and status (\"error\" if no response).", obs.DefaultBuckets, "method", "status")
+}
+
+// WithMetrics records request latency in reg.
+func (c *Client) WithMetrics(reg *obs.Registry) *Client {
+	c.metrics = reg
+	return c
 }
 
 // New returns a connector for the SCIM service at baseURL (e.g.
@@ -143,14 +159,20 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
+	if id := obs.RequestID(ctx); id != "" {
+		req.Header.Set(obs.RequestIDHeader, id)
+	}
 	req.Header.Set("Accept", scim.ContentType)
 	if body != nil {
 		req.Header.Set("Content-Type", scim.ContentType)
 	}
+	start := time.Now()
 	resp, err := c.http.Do(req)
 	if err != nil {
+		c.metrics.Since(MetricSCIMDuration, start, method, "error")
 		return fmt.Errorf("scim %s %s: %w", method, stripQuery(path), err)
 	}
+	c.metrics.Since(MetricSCIMDuration, start, method, strconv.Itoa(resp.StatusCode))
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {

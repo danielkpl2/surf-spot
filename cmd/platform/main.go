@@ -17,6 +17,7 @@ import (
 	"github.com/danielkpl2/surf-spot/internal/connector/scimconnector"
 	"github.com/danielkpl2/surf-spot/internal/httpapi"
 	"github.com/danielkpl2/surf-spot/internal/identity"
+	"github.com/danielkpl2/surf-spot/internal/obs"
 	"github.com/danielkpl2/surf-spot/internal/provisioning"
 	"github.com/danielkpl2/surf-spot/internal/storage/sqlite"
 	"github.com/danielkpl2/surf-spot/migrations"
@@ -50,17 +51,35 @@ func run(log *slog.Logger) error {
 		return err
 	}
 
+	metrics := obs.NewRegistry()
+	httpapi.RegisterMetrics(metrics)
+	scimconnector.RegisterMetrics(metrics)
+	provisioning.RegisterMetrics(metrics)
+	metrics.GaugeFunc("surfspot_outbox_events", "Outbox events by status.", func() map[string]float64 {
+		counts, err := store.EventCounts(context.Background())
+		out := map[string]float64{}
+		if err != nil {
+			return out
+		}
+		for status, n := range counts {
+			out[obs.Key(status)] = float64(n)
+		}
+		return out
+	}, "status")
+
 	httpClient := &http.Client{Timeout: scimconnector.DefaultTimeout}
 	connectFn := func(app access.Application) (connector.Connector, error) {
 		if app.Type != "scim" {
 			return nil, errors.New("unsupported application type " + app.Type)
 		}
-		return scimconnector.New(app.BaseURL, token, httpClient), nil
+		return scimconnector.New(app.BaseURL, token, httpClient).WithMetrics(metrics), nil
 	}
 	prov := provisioning.NewService(store, connectFn)
+	prov.Metrics = metrics
 	api := httpapi.New(store, identity.NewService(store), prov, log)
 	mux := http.NewServeMux()
 	api.Routes(mux)
+	mux.Handle("GET /metrics", metrics.Handler())
 	mux.Handle("/", httpapi.SPA(web.Assets()))
 
 	if debugAddr := os.Getenv("PLATFORM_DEBUG_ADDR"); debugAddr != "" {
@@ -80,7 +99,7 @@ func run(log *slog.Logger) error {
 		}()
 	}
 
-	srv := &http.Server{Addr: addr, Handler: httpapi.LogRequests(log, mux), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Addr: addr, Handler: httpapi.LogRequests(log, metrics, mux), ReadHeaderTimeout: 5 * time.Second}
 	err = serve(ctx, log, srv, "platform", "db", dbPath, "autoProvision", api.AutoProvision)
 	if workerDone != nil {
 		stop() // stop the worker even if the server failed

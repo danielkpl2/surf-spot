@@ -16,6 +16,7 @@ import (
 	"github.com/danielkpl2/surf-spot/internal/audit"
 	"github.com/danielkpl2/surf-spot/internal/evaluation"
 	"github.com/danielkpl2/surf-spot/internal/identity"
+	"github.com/danielkpl2/surf-spot/internal/obs"
 	"github.com/danielkpl2/surf-spot/internal/policy"
 	"github.com/danielkpl2/surf-spot/internal/provisioning"
 	"github.com/danielkpl2/surf-spot/internal/storage/sqlite"
@@ -480,13 +481,37 @@ func atoi(s string) int {
 	return n
 }
 
-// LogRequests logs method, path, status and duration for each request.
-func LogRequests(log *slog.Logger, next http.Handler) http.Handler {
+// Metric names recorded by LogRequests.
+const (
+	MetricHTTPRequests = "surfspot_http_requests_total"
+	MetricHTTPDuration = "surfspot_http_request_duration_seconds"
+)
+
+// RegisterMetrics registers the HTTP metrics on reg.
+func RegisterMetrics(reg *obs.Registry) {
+	reg.Counter(MetricHTTPRequests, "HTTP requests by method, route pattern and status.", "method", "route", "status")
+	reg.Histogram(MetricHTTPDuration, "HTTP request latency by route pattern.", obs.DefaultBuckets, "route")
+}
+
+// LogRequests assigns each request an ID (keeping a valid inbound
+// X-Request-ID), echoes it in the response, puts it in the context for
+// outbound calls, logs the request, and records HTTP metrics (labelled by
+// route pattern, not raw path, to keep cardinality bounded).
+func LogRequests(log *slog.Logger, metrics *obs.Registry, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		id := obs.IncomingRequestID(r)
+		w.Header().Set(obs.RequestIDHeader, id)
+		r = r.WithContext(obs.WithRequestID(r.Context(), id))
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		log.Info("http", "method", r.Method, "path", r.URL.Path, "status", rec.status, "duration", time.Since(start).Round(time.Microsecond))
+		route := r.Pattern
+		if route == "" {
+			route = "unmatched"
+		}
+		metrics.Inc(MetricHTTPRequests, r.Method, route, strconv.Itoa(rec.status))
+		metrics.Since(MetricHTTPDuration, start, route)
+		log.Info("http", "request_id", id, "method", r.Method, "path", r.URL.Path, "status", rec.status, "duration", time.Since(start).Round(time.Microsecond))
 	})
 }
 

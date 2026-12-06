@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/danielkpl2/surf-spot/internal/apperr"
+	"github.com/danielkpl2/surf-spot/internal/obs"
 )
 
 type EventType string
@@ -113,6 +114,8 @@ func (w *Worker) ProcessDue(ctx context.Context) (int, error) {
 // Handle reconciles what one event refers to. Target failures (recorded as
 // failed operations) are reported as an error so the event is retried.
 func (w *Worker) Handle(ctx context.Context, e Event) error {
+	// Correlate SCIM calls and logs made for this event.
+	ctx = obs.WithRequestID(ctx, fmt.Sprintf("evt-%d-%d", e.Seq, e.Attempts+1))
 	switch e.Type {
 	case EventIdentityChanged:
 		res, err := w.Service.Provision(ctx, WorkerActor, e.IdentityID)

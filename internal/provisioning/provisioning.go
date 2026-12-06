@@ -19,6 +19,7 @@ import (
 	"github.com/danielkpl2/surf-spot/internal/audit"
 	"github.com/danielkpl2/surf-spot/internal/connector"
 	"github.com/danielkpl2/surf-spot/internal/identity"
+	"github.com/danielkpl2/surf-spot/internal/obs"
 	"github.com/danielkpl2/surf-spot/internal/policy"
 )
 
@@ -102,7 +103,17 @@ type Store interface {
 // ConnectorFor returns the connector for an application.
 type ConnectorFor func(access.Application) (connector.Connector, error)
 
+// MetricOperations counts finished provisioning operations.
+const MetricOperations = "surfspot_provisioning_operations_total"
+
+func RegisterMetrics(reg *obs.Registry) {
+	reg.Counter(MetricOperations, "Provisioning operations by operation type and final status.", "operation", "status")
+}
+
 type Service struct {
+	// Metrics, if set, records operation outcomes.
+	Metrics *obs.Registry
+
 	store     Store
 	connectFn ConnectorFor
 	// mu serialises reconciliation so concurrent requests cannot race to
@@ -538,6 +549,7 @@ func (s *Service) reconcile(ctx context.Context, actor string, st *state, app ac
 	if err := s.store.FinishOperation(ctx, op); err != nil {
 		return op, err
 	}
+	s.Metrics.Inc(MetricOperations, string(op.Operation), string(op.Status))
 	if op.Status == StatusSucceeded {
 		if err := s.store.SupersedeEarlierFailures(ctx, op); err != nil {
 			return op, err
@@ -570,6 +582,7 @@ func (s *Service) block(ctx context.Context, actor string, st *state, app access
 	if err := s.store.FinishOperation(ctx, op); err != nil {
 		return op, err
 	}
+	s.Metrics.Inc(MetricOperations, string(op.Operation), string(op.Status))
 	err := s.store.RecordAudit(ctx, audit.Event{
 		Actor: actor, Action: "provisioning.blocked", EntityType: "identity", EntityID: st.ident.ID,
 		Details: audit.Details(map[string]any{"operationId": op.ID, "applicationId": app.ID, "application": app.Name, "violations": vs}),

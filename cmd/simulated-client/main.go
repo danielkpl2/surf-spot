@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/danielkpl2/surf-spot/internal/httpapi"
+	"github.com/danielkpl2/surf-spot/internal/obs"
 	"github.com/danielkpl2/surf-spot/internal/simclient"
 	"github.com/danielkpl2/surf-spot/internal/storage/sqlite"
 	"github.com/danielkpl2/surf-spot/migrations"
@@ -40,9 +41,14 @@ func run(log *slog.Logger) error {
 	}
 	defer db.Close()
 
+	metrics := obs.NewRegistry()
+	httpapi.RegisterMetrics(metrics)
+	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", metrics.Handler())
+	mux.Handle("/", simclient.New(db, token, publicURL, log).Handler())
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           httpapi.LogRequests(log, simclient.New(db, token, publicURL, log).Handler()),
+		Handler:           httpapi.LogRequests(log, metrics, mux),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	errCh := make(chan error, 1)
