@@ -1,0 +1,28 @@
+# Design spec (local only)
+docs/surfspot-spec.md
+
+# Go
+/bin/
+*.test
+coverage.out
+
+# SQLite
+*.db
+*.db-shm
+*.db-wal
+
+# Angular / Node
+node_modules/
+dist/
+.angular/
+
+# Env / OS / editors
+.env
+.env.*
+!.env.example
+.DS_Store
+.idea/
+.vscode/
+
+# Local data
+/data/

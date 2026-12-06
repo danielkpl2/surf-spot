@@ -1,0 +1,235 @@
+package provisioning_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/danielkpl2/surf-spot/internal/apperr"
+	"github.com/danielkpl2/surf-spot/internal/connector"
+	"github.com/danielkpl2/surf-spot/internal/identity"
+	"github.com/danielkpl2/surf-spot/internal/provisioning"
+	"github.com/danielkpl2/surf-spot/internal/storage/sqlite"
+	"github.com/danielkpl2/surf-spot/internal/testenv"
+)
+
+const alice = sqlite.SeedAliceID
+
+var ctx = context.Background()
+
+func provision(t *testing.T, env *testenv.Env) provisioning.Operation {
+	t.Helper()
+	res, err := env.Provisioning.Provision(ctx, "test", alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Operations) != 1 {
+		t.Fatalf("got %d operations, want 1: %+v", len(res.Operations), res.Operations)
+	}
+	return res.Operations[0]
+}
+
+func target(t *testing.T, env *testenv.Env) connector.Account {
+	t.Helper()
+	a, err := env.SCIM.FindUserByExternalID(ctx, alice)
+	if err != nil {
+		t.Fatalf("target account: %v", err)
+	}
+	return a
+}
+
+func update(t *testing.T, env *testenv.Env, change func(*identity.Input)) {
+	t.Helper()
+	cur, err := env.Identities.Get(ctx, alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := identity.Input{
+		UserName: cur.UserName, GivenName: cur.GivenName, FamilyName: cur.FamilyName, Email: cur.Email,
+		Department: cur.Department, JobTitle: cur.JobTitle, EmploymentStatus: cur.EmploymentStatus,
+	}
+	change(&in)
+	if _, err := env.Identities.Update(ctx, "test", alice, in); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertOp(t *testing.T, op provisioning.Operation, typ provisioning.OpType, status provisioning.Status) {
+	t.Helper()
+	if op.Operation != typ || op.Status != status {
+		t.Fatalf("operation = %s/%s (%s), want %s/%s", op.Operation, op.Status, op.ErrorMessage, typ, status)
+	}
+}
+
+func TestJoinerMoverLeaver(t *testing.T) {
+	env := testenv.New(t)
+
+	// Scenario A: joiner gets an account with the developer entitlement.
+	op := provision(t, env)
+	assertOp(t, op, provisioning.OpCreate, provisioning.StatusSucceeded)
+	acct := target(t, env)
+	if !acct.Active || !slices.Equal(acct.Entitlements, []string{"developer"}) || acct.UserName != "alice@example.test" {
+		t.Fatalf("after join: %+v", acct)
+	}
+
+	// Re-provisioning is a no-op and creates no duplicate.
+	assertOp(t, provision(t, env), provisioning.OpNoop, provisioning.StatusSucceeded)
+	if again := target(t, env); again.TargetID != acct.TargetID {
+		t.Fatalf("account replaced: %s vs %s", again.TargetID, acct.TargetID)
+	}
+
+	// Scenario B: mover swaps entitlements on the same account.
+	update(t, env, func(in *identity.Input) { in.Department = "Finance" })
+	assertOp(t, provision(t, env), provisioning.OpUpdate, provisioning.StatusSucceeded)
+	moved := target(t, env)
+	if moved.TargetID != acct.TargetID || !moved.Active || !slices.Equal(moved.Entitlements, []string{"finance"}) {
+		t.Fatalf("after move: %+v", moved)
+	}
+
+	// Scenario C: leaver is deactivated; entitlements are left unchanged.
+	update(t, env, func(in *identity.Input) { in.EmploymentStatus = identity.StatusTerminated })
+	assertOp(t, provision(t, env), provisioning.OpDeactivate, provisioning.StatusSucceeded)
+	left := target(t, env)
+	if left.Active || !slices.Equal(left.Entitlements, []string{"finance"}) {
+		t.Fatalf("after leave: %+v", left)
+	}
+	assertOp(t, provision(t, env), provisioning.OpNoop, provisioning.StatusSucceeded)
+
+	// Rehire reactivates the same account with the newly desired entitlements.
+	update(t, env, func(in *identity.Input) {
+		in.EmploymentStatus, in.Department = identity.StatusActive, "Engineering"
+	})
+	assertOp(t, provision(t, env), provisioning.OpUpdate, provisioning.StatusSucceeded)
+	if back := target(t, env); back.TargetID != acct.TargetID || !back.Active || !slices.Equal(back.Entitlements, []string{"developer"}) {
+		t.Fatalf("after rehire: %+v", back)
+	}
+
+	// The platform's record mirrors the target.
+	accts, err := env.Store.ListAccounts(ctx, alice)
+	if err != nil || len(accts) != 1 || accts[0].TargetAccountID != acct.TargetID || !accts[0].Active {
+		t.Fatalf("records = %+v, %v", accts, err)
+	}
+}
+
+func TestAdoptsExistingTargetAccountByExternalID(t *testing.T) {
+	env := testenv.New(t)
+	existing, err := env.SCIM.CreateUser(ctx, connector.Account{ExternalID: alice, UserName: "alice@example.test", Active: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertOp(t, provision(t, env), provisioning.OpUpdate, provisioning.StatusSucceeded)
+	got := target(t, env)
+	if got.TargetID != existing.TargetID || !got.Active || !slices.Equal(got.Entitlements, []string{"developer"}) {
+		t.Fatalf("adopted account = %+v", got)
+	}
+}
+
+func TestDetectsDriftInTarget(t *testing.T) {
+	env := testenv.New(t)
+	provision(t, env)
+	acct := target(t, env)
+	off := false
+	if _, err := env.SCIM.UpdateUser(ctx, acct.TargetID, connector.Changes{Active: &off}); err != nil {
+		t.Fatal(err)
+	}
+	assertOp(t, provision(t, env), provisioning.OpUpdate, provisioning.StatusSucceeded)
+	if !target(t, env).Active {
+		t.Fatal("drift not corrected")
+	}
+}
+
+func TestFailureIsRecordedAndRetrySucceeds(t *testing.T) {
+	env := testenv.New(t)
+	env.FailNext(t, 1)
+	failed := provision(t, env)
+	if failed.Status != provisioning.StatusFailed || failed.ErrorMessage == "" {
+		t.Fatalf("expected failed operation, got %+v", failed)
+	}
+	if _, err := env.SCIM.FindUserByExternalID(ctx, alice); !errors.Is(err, connector.ErrNotFound) {
+		t.Fatalf("account should not exist yet: %v", err)
+	}
+	if id, _ := env.Identities.Get(ctx, alice); id.EmploymentStatus != identity.StatusActive {
+		t.Fatal("identity changed by failure")
+	}
+	stored, _ := env.Store.GetOperation(ctx, failed.ID)
+	assertOp(t, stored, provisioning.OpReconcile, provisioning.StatusFailed)
+
+	retried, err := env.Provisioning.Retry(ctx, "test", failed.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertOp(t, retried, provisioning.OpCreate, provisioning.StatusSucceeded)
+	if retried.RetryOf != failed.ID || retried.AttemptCount != 2 {
+		t.Fatalf("retry metadata = %+v", retried)
+	}
+	if !target(t, env).Active {
+		t.Fatal("account not created by retry")
+	}
+	stored, _ = env.Store.GetOperation(ctx, failed.ID)
+	if stored.Status != provisioning.StatusSuperseded {
+		t.Fatalf("original status = %s, want superseded", stored.Status)
+	}
+	if _, err := env.Provisioning.Retry(ctx, "test", failed.ID); !errors.Is(err, apperr.ErrConflict) {
+		t.Fatalf("second retry of same op: %v, want ErrConflict", err)
+	}
+	events, _ := env.Store.ListAudit(ctx, auditQuery(alice))
+	if !hasAction(events, "provisioning.failed") || !hasAction(events, "provisioning.succeeded") {
+		t.Fatalf("audit events missing: %+v", events)
+	}
+}
+
+func TestRetryUsesCurrentStateNotStaleRequest(t *testing.T) {
+	env := testenv.New(t)
+	provision(t, env)
+
+	// Termination fails at the target...
+	update(t, env, func(in *identity.Input) { in.EmploymentStatus = identity.StatusTerminated })
+	env.FailNext(t, 1)
+	failed := provision(t, env)
+	if failed.Status != provisioning.StatusFailed {
+		t.Fatalf("expected failure, got %+v", failed)
+	}
+	// ...then Alice is rehired into Finance before the operator retries.
+	update(t, env, func(in *identity.Input) {
+		in.EmploymentStatus, in.Department = identity.StatusActive, "Finance"
+	})
+	retried, err := env.Provisioning.Retry(ctx, "test", failed.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertOp(t, retried, provisioning.OpUpdate, provisioning.StatusSucceeded)
+	if got := target(t, env); !got.Active || !slices.Equal(got.Entitlements, []string{"finance"}) {
+		t.Fatalf("retry applied stale state: %+v", got)
+	}
+}
+
+func TestSuccessSupersedesEarlierFailures(t *testing.T) {
+	env := testenv.New(t)
+	env.FailNext(t, 1)
+	failed := provision(t, env)
+	assertOp(t, provision(t, env), provisioning.OpCreate, provisioning.StatusSucceeded)
+	if stored, _ := env.Store.GetOperation(ctx, failed.ID); stored.Status != provisioning.StatusSuperseded {
+		t.Fatalf("earlier failure status = %s, want superseded", stored.Status)
+	}
+}
+
+func TestAccessViewComparesDesiredAndActual(t *testing.T) {
+	env := testenv.New(t)
+	view, err := env.Provisioning.Access(ctx, alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Applications) != 1 {
+		t.Fatalf("applications = %+v", view.Applications)
+	}
+	app := view.Applications[0]
+	if app.Desired == nil || app.Actual != nil || app.InSync || app.PendingAction != provisioning.OpCreate {
+		t.Fatalf("before provisioning: %+v", app)
+	}
+	provision(t, env)
+	view, _ = env.Provisioning.Access(ctx, alice)
+	if app := view.Applications[0]; app.Actual == nil || !app.InSync {
+		t.Fatalf("after provisioning: %+v", app)
+	}
+}
