@@ -300,9 +300,8 @@ type state struct {
 
 // catalog is the policy configuration shared by every identity in a run.
 type catalog struct {
-	policies []policy.Policy
-	grants   []access.Grant
-	apps     map[string]access.Application
+	engine *access.Engine
+	apps   map[string]access.Application
 }
 
 func (s *Service) loadCatalog(ctx context.Context) (*catalog, error) {
@@ -318,7 +317,7 @@ func (s *Service) loadCatalog(ctx context.Context) (*catalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &catalog{policies: policies, grants: grants, apps: map[string]access.Application{}}
+	c := &catalog{engine: access.NewEngine(policies, grants), apps: map[string]access.Application{}}
 	for _, a := range apps {
 		c.apps[a.ID] = a
 	}
@@ -327,7 +326,7 @@ func (s *Service) loadCatalog(ctx context.Context) (*catalog, error) {
 
 func (c *catalog) state(ident identity.Identity, links []Account) *state {
 	st := &state{ident: ident, apps: c.apps, links: map[string]Account{}}
-	st.roles, st.desired = access.Calculate(ident, c.policies, c.grants)
+	st.roles, st.desired = c.engine.Calculate(ident)
 	for _, l := range links {
 		st.links[l.ApplicationID] = l
 	}

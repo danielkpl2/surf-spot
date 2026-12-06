@@ -76,6 +76,17 @@ func BenchmarkCalculateDesired(b *testing.B) {
 	}
 }
 
+func BenchmarkEngineCalculate(b *testing.B) {
+	f := newFixture(1)
+	id := f.idents[0]
+	id.EmploymentStatus = identity.StatusActive
+	engine := access.NewEngine(f.policies, f.grants)
+	b.ReportAllocs()
+	for b.Loop() {
+		engine.Calculate(id)
+	}
+}
+
 func BenchmarkBatch10k(b *testing.B) {
 	f := newFixture(10_000)
 	b.ReportAllocs()

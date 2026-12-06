@@ -63,8 +63,9 @@ func Batch(idents []identity.Identity, policies []policy.Policy, grants []access
 		byIdentity[r.IdentityID][r.ApplicationID] = r
 	}
 	res := BatchResult{Identities: len(idents), NeedsChange: []IdentityEvaluation{}}
+	engine := access.NewEngine(policies, grants)
 	for _, id := range idents {
-		roles, desired := access.Calculate(id, policies, grants)
+		roles, desired := engine.Calculate(id)
 		pending := pendingChanges(desired, byIdentity[id.ID])
 		if len(pending) == 0 {
 			res.InSync++
@@ -128,9 +129,10 @@ type Simulation struct {
 // access under proposed (the full policy set after the change).
 func Simulate(idents []identity.Identity, current, proposed []policy.Policy, grants []access.Grant) Simulation {
 	sim := Simulation{Identities: len(idents), Affected: []Impact{}}
+	currentEngine, proposedEngine := access.NewEngine(current, grants), access.NewEngine(proposed, grants)
 	for _, id := range idents {
-		rolesBefore, before := access.Calculate(id, current, grants)
-		rolesAfter, after := access.Calculate(id, proposed, grants)
+		rolesBefore, before := currentEngine.Calculate(id)
+		rolesAfter, after := proposedEngine.Calculate(id)
 		changes := diff(before, after)
 		if len(changes) == 0 && slices.Equal(rolesBefore, rolesAfter) {
 			continue
