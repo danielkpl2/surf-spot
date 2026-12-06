@@ -154,6 +154,94 @@ func TestValidationAndErrors(t *testing.T) {
 	}
 }
 
+func TestBatchEvaluationAndProvisionAll(t *testing.T) {
+	srv, _ := newAPI(t)
+	type evalResp struct {
+		Evaluation struct {
+			Identities  int `json:"identities"`
+			InSync      int `json:"inSync"`
+			NeedsChange []struct {
+				IdentityID string `json:"identityId"`
+				Pending    []struct {
+					Action string `json:"action"`
+				} `json:"pending"`
+			} `json:"needsChange"`
+		} `json:"evaluation"`
+	}
+	var ev evalResp
+	do(t, srv, "GET", "/api/evaluation", nil, &ev)
+	if ev.Evaluation.Identities != 1 || len(ev.Evaluation.NeedsChange) != 1 || ev.Evaluation.NeedsChange[0].Pending[0].Action != "create" {
+		t.Fatalf("before: %+v", ev)
+	}
+
+	var batch struct {
+		Identities int            `json:"identities"`
+		Counts     map[string]int `json:"counts"`
+		Failed     int            `json:"failed"`
+	}
+	if st := do(t, srv, "POST", "/api/provision", nil, &batch); st != 200 || batch.Counts["create"] != 1 || batch.Failed != 0 {
+		t.Fatalf("provision all: %d %+v", st, batch)
+	}
+	ev = evalResp{}
+	do(t, srv, "GET", "/api/evaluation", nil, &ev)
+	if ev.Evaluation.InSync != 1 || len(ev.Evaluation.NeedsChange) != 0 {
+		t.Fatalf("after: %+v", ev)
+	}
+	batch.Counts = nil
+	do(t, srv, "POST", "/api/provision", nil, &batch)
+	if batch.Counts["noop"] != 1 || batch.Counts["create"] != 0 {
+		t.Fatalf("second run: %+v", batch)
+	}
+}
+
+func TestSimulatePolicyChange(t *testing.T) {
+	srv, _ := newAPI(t)
+	var res struct {
+		Simulation struct {
+			Losses   int `json:"losses"`
+			Affected []struct {
+				IdentityID string `json:"identityId"`
+				Changes    []struct {
+					Lost          []string `json:"lost"`
+					AccessRemoved bool     `json:"accessRemoved"`
+				} `json:"changes"`
+			} `json:"affected"`
+		} `json:"simulation"`
+	}
+	disable := map[string]any{"id": sqlite.SeedPolicyEngineering, "name": "Active Engineering employees", "enabled": false,
+		"department": "Engineering", "employmentStatus": "active", "roleId": sqlite.SeedRoleEngineering}
+	if st := do(t, srv, "POST", "/api/policies/simulate", disable, &res); st != 200 {
+		t.Fatalf("simulate: %d", st)
+	}
+	s := res.Simulation
+	if s.Losses != 1 || len(s.Affected) != 1 || s.Affected[0].IdentityID != sqlite.SeedAliceID || !s.Affected[0].Changes[0].AccessRemoved {
+		t.Fatalf("simulation: %+v", s)
+	}
+	// Nothing was saved.
+	var pol struct {
+		Enabled bool `json:"enabled"`
+	}
+	var pols []struct {
+		ID      string `json:"id"`
+		Enabled bool   `json:"enabled"`
+	}
+	do(t, srv, "GET", "/api/policies", nil, &pols)
+	for _, p := range pols {
+		if p.ID == sqlite.SeedPolicyEngineering {
+			pol.Enabled = p.Enabled
+		}
+	}
+	if !pol.Enabled {
+		t.Fatal("simulation modified the policy")
+	}
+	if st := do(t, srv, "POST", "/api/policies/simulate", map[string]string{"name": "x", "roleId": "role_missing"}, nil); st != 400 {
+		t.Fatalf("unknown role: %d, want 400", st)
+	}
+	if st := do(t, srv, "POST", "/api/policies/simulate", map[string]string{"id": "pol_missing", "name": "x", "roleId": sqlite.SeedRoleFinance}, nil); st != 404 {
+		t.Fatalf("unknown policy: %d, want 404", st)
+	}
+}
+
 func TestCreateIdentityRoleAndPolicy(t *testing.T) {
 	srv, _ := newAPI(t)
 	var role struct {

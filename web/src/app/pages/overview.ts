@@ -1,9 +1,16 @@
 import { httpResource } from '@angular/common/http';
 import { DatePipe } from '@angular/common';
-import { Component, computed } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { clientPageUrl } from '../api/api';
-import { Application, Identity, Operation, Overview } from '../api/models';
+import { Api, clientPageUrl, describeError } from '../api/api';
+import {
+  Application,
+  BatchProvisionResult,
+  EvaluationResponse,
+  Identity,
+  Operation,
+  Overview,
+} from '../api/models';
 
 @Component({
   selector: 'app-overview-page',
@@ -27,6 +34,67 @@ import { Application, Identity, Operation, Overview } from '../api/models';
           <span>{{ o.failedOperations }}</span>failed operations
         </a>
       </div>
+    }
+
+    <div class="page-head">
+      <h2>Batch policy evaluation</h2>
+      <button class="primary" (click)="provisionAll()" [disabled]="busy()">
+        {{ busy() ? 'Provisioning…' : 'Provision all' }}
+      </button>
+    </div>
+    @if (message()) {
+      <p class="error">{{ message() }}</p>
+    }
+    @if (batch(); as b) {
+      <div class="card notice">
+        <strong>Provisioned {{ b.identities }} identities:</strong>
+        @for (c of countList(b.counts); track c[0]) {
+          <span class="badge">{{ c[0] }} × {{ c[1] }}</span>
+        }
+        @if (b.failed) {
+          <span class="badge failed">{{ b.failed }} failed</span>
+        }
+      </div>
+    }
+    @if (evaluation.hasValue()) {
+      @let ev = evaluation.value();
+      <p class="muted small">
+        Evaluated {{ ev.evaluation.identities }} identities against all policies in
+        {{ ev.durationMicros }} µs, compared with SurfSpot's provisioning records (Provision then
+        reads each target live). {{ ev.evaluation.inSync }} in sync.
+      </p>
+      @if (ev.evaluation.needsChange.length) {
+        <table>
+          <thead>
+            <tr>
+              <th>Identity</th>
+              <th>Roles</th>
+              <th>Pending changes</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (e of ev.evaluation.needsChange; track e.identityId) {
+              <tr>
+                <td>
+                  <a [routerLink]="['/identities', e.identityId]">{{ e.name }}</a>
+                </td>
+                <td>{{ e.roles.length }}</td>
+                <td>
+                  @for (c of e.pending; track c.applicationId) {
+                    <div>
+                      <span class="badge pending">{{ c.action }}</span>
+                      {{ appName(c.applicationId) }}: {{ c.recorded.join(', ') || '—' }} &rarr;
+                      {{ c.desired.join(', ') || 'no access' }}
+                    </div>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      } @else {
+        <p><span class="badge succeeded">all identities in sync</span></p>
+      }
     }
 
     <h2>Identities</h2>
@@ -94,7 +162,42 @@ export class OverviewPage {
     this.failed.hasValue() ? this.failed.value() : [],
   );
 
+  protected readonly evaluation = httpResource<EvaluationResponse>(() => '/api/evaluation');
+  protected readonly busy = signal(false);
+  protected readonly message = signal('');
+  protected readonly batch = signal<BatchProvisionResult | null>(null);
+  private readonly api = inject(Api);
+  private readonly appNames = computed(
+    () =>
+      new Map(
+        (this.applications.hasValue() ? this.applications.value() : []).map((a) => [a.id, a.name]),
+      ),
+  );
+
   protected clientUrl(baseUrl: string): string {
     return clientPageUrl(baseUrl);
+  }
+
+  protected appName(id: string): string {
+    return this.appNames().get(id) ?? id;
+  }
+
+  protected countList(counts: BatchProvisionResult['counts']): [string, number][] {
+    return Object.entries(counts).filter((e): e is [string, number] => !!e[1]);
+  }
+
+  protected async provisionAll(): Promise<void> {
+    this.busy.set(true);
+    this.message.set('');
+    try {
+      this.batch.set(await this.api.provisionAll());
+    } catch (err) {
+      this.message.set(describeError(err).message);
+    } finally {
+      this.busy.set(false);
+      this.overview.reload();
+      this.evaluation.reload();
+      this.failed.reload();
+    }
   }
 }

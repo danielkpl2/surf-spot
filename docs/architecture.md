@@ -25,6 +25,10 @@
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
+`internal/evaluation` runs the same pure policy/access functions over all identities for batch
+evaluation (desired vs records) and what-if simulation (desired under current vs proposed
+policies). It does no I/O, so it is the natural first piece to extract as a stateless service.
+
 Dependencies point inwards: `policy` and `access` are pure functions over plain structs;
 `provisioning` depends on a `Store` interface and the `connector.Connector` interface; only
 `storage/sqlite` knows SQL and only `scimconnector`/`simclient` know SCIM JSON (via the shared

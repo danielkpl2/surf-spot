@@ -55,12 +55,18 @@ Full version with talking points and a curl-only variant: [docs/demo.md](docs/de
 6. **Retry** — click **Retry** → `deactivate · succeeded` (attempt 2; the failed one is marked
    `superseded`). The client shows the account *disabled* (entitlements are kept).
 7. **Audit** — Operations and Audit pages show every change, who made it, and the outcome.
+8. **What-if** — Roles & policies → **Disable…** on a policy previews who loses what; **New
+   policy** previews the impact before creating it. Overview → batch evaluation and **Provision all**.
 
 ## How it works
 
 - **Policy evaluation** (`internal/policy`): a policy matches when it is enabled, the identity
   is `active`, and every populated condition (department, employment status) equals the
   identity's attribute (case-insensitive). Matching policies grant roles.
+- **Batch evaluation and simulation** (`internal/evaluation`, pure functions): evaluate every
+  identity at once against the provisioning records, or compare desired access under the current
+  policies with a proposed change ("disabling this policy removes `developer` from 1 person").
+  The UI previews the impact of every policy change before saving it.
 - **Desired access** (`internal/access`): roles map to entitlements per application;
   entitlements from several roles on one application are merged into a sorted set. Applications
   with no matching role should have no active account.
@@ -105,6 +111,9 @@ patch operations, the enterprise extension. This is SCIM-shaped, not certified c
 | `GET /api/identities/{id}/access` | roles, desired vs live actual state per application |
 | `GET/POST /api/roles` | roles with grants `[{applicationId, entitlement}]` |
 | `GET/POST /api/policies`, `PUT /api/policies/{id}` | policies |
+| `POST /api/policies/simulate` | what-if: who would gain/lose which entitlements if this policy were created (no `id`) or replaced (`id`); saves nothing |
+| `GET /api/evaluation` | batch: evaluate every identity, compare desired access with provisioning records |
+| `POST /api/provision` | reconcile every identity (policy catalog loaded once) |
 | `GET/POST /api/applications`, `GET /api/applications/{id}/status` | applications; live connection check |
 | `GET /api/accounts?identityId=` | platform's records of provisioned accounts |
 | `GET /api/operations?identityId=&status=&limit=` | operation log (newest first) |

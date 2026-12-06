@@ -301,3 +301,20 @@ ul.plain li {
     overflow-x: auto;
   }
 }
+
+.gain {
+  color: var(--ok);
+  font-weight: 600;
+  margin-right: 0.35rem;
+}
+.loss {
+  color: var(--bad);
+  font-weight: 600;
+  margin-right: 0.35rem;
+}
+.card.impact {
+  border-color: var(--brand);
+}
+.card.impact h3 {
+  margin-top: 0;
+}

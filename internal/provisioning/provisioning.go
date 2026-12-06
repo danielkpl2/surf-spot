@@ -75,6 +75,7 @@ type OperationQuery struct {
 
 type Store interface {
 	GetIdentity(ctx context.Context, id string) (identity.Identity, error)
+	ListIdentities(ctx context.Context) ([]identity.Identity, error)
 	ListPolicies(ctx context.Context) ([]policy.Policy, error)
 	ListGrants(ctx context.Context) ([]access.Grant, error)
 	ListApplications(ctx context.Context) ([]access.Application, error)
@@ -124,7 +125,11 @@ func (s *Service) Provision(ctx context.Context, actor, identityID string) (Resu
 	if err != nil {
 		return Result{}, err
 	}
-	res := Result{IdentityID: identityID, Roles: st.roles, Operations: []Operation{}}
+	return s.provisionState(ctx, actor, st)
+}
+
+func (s *Service) provisionState(ctx context.Context, actor string, st *state) (Result, error) {
+	res := Result{IdentityID: st.ident.ID, Roles: st.roles, Operations: []Operation{}}
 	for _, app := range st.candidates() {
 		op, err := s.reconcile(ctx, actor, st, app, "", 1)
 		if err != nil {
@@ -133,6 +138,60 @@ func (s *Service) Provision(ctx context.Context, actor, identityID string) (Resu
 		res.Operations = append(res.Operations, op)
 	}
 	return res, nil
+}
+
+// BatchResult summarises reconciling every identity.
+type BatchResult struct {
+	Identities int            `json:"identities"`
+	Counts     map[OpType]int `json:"counts"`
+	Failed     int            `json:"failed"`
+	// Results lists identities where something other than a noop happened.
+	Results []Result `json:"results"`
+}
+
+// ProvisionAll reconciles every identity, loading the policy catalog once.
+func (s *Service) ProvisionAll(ctx context.Context, actor string) (BatchResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cat, err := s.loadCatalog(ctx)
+	if err != nil {
+		return BatchResult{}, err
+	}
+	idents, err := s.store.ListIdentities(ctx)
+	if err != nil {
+		return BatchResult{}, err
+	}
+	links, err := s.store.ListAccounts(ctx, "")
+	if err != nil {
+		return BatchResult{}, err
+	}
+	byIdentity := map[string][]Account{}
+	for _, l := range links {
+		byIdentity[l.IdentityID] = append(byIdentity[l.IdentityID], l)
+	}
+	out := BatchResult{Identities: len(idents), Counts: map[OpType]int{}, Results: []Result{}}
+	for _, ident := range idents {
+		res, err := s.provisionState(ctx, actor, cat.state(ident, byIdentity[ident.ID]))
+		if err != nil {
+			return out, err
+		}
+		changed := false
+		for _, op := range res.Operations {
+			out.Counts[op.Operation]++
+			if op.Status == StatusFailed {
+				out.Failed++
+			}
+			changed = changed || op.Operation != OpNoop || op.Status == StatusFailed
+		}
+		if changed {
+			out.Results = append(out.Results, res)
+		}
+	}
+	err = s.store.RecordAudit(ctx, audit.Event{
+		Actor: actor, Action: "provisioning.batch_run", EntityType: "system", EntityID: "all-identities",
+		Details: audit.Details(map[string]any{"identities": out.Identities, "counts": out.Counts, "failed": out.Failed}),
+	})
+	return out, err
 }
 
 // Retry supersedes a failed operation and reconciles the same
@@ -239,11 +298,14 @@ type state struct {
 	links   map[string]Account
 }
 
-func (s *Service) load(ctx context.Context, identityID string) (*state, error) {
-	ident, err := s.store.GetIdentity(ctx, identityID)
-	if err != nil {
-		return nil, err
-	}
+// catalog is the policy configuration shared by every identity in a run.
+type catalog struct {
+	policies []policy.Policy
+	grants   []access.Grant
+	apps     map[string]access.Application
+}
+
+func (s *Service) loadCatalog(ctx context.Context) (*catalog, error) {
 	policies, err := s.store.ListPolicies(ctx)
 	if err != nil {
 		return nil, err
@@ -256,19 +318,36 @@ func (s *Service) load(ctx context.Context, identityID string) (*state, error) {
 	if err != nil {
 		return nil, err
 	}
+	c := &catalog{policies: policies, grants: grants, apps: map[string]access.Application{}}
+	for _, a := range apps {
+		c.apps[a.ID] = a
+	}
+	return c, nil
+}
+
+func (c *catalog) state(ident identity.Identity, links []Account) *state {
+	st := &state{ident: ident, apps: c.apps, links: map[string]Account{}}
+	st.roles, st.desired = access.Calculate(ident, c.policies, c.grants)
+	for _, l := range links {
+		st.links[l.ApplicationID] = l
+	}
+	return st
+}
+
+func (s *Service) load(ctx context.Context, identityID string) (*state, error) {
+	ident, err := s.store.GetIdentity(ctx, identityID)
+	if err != nil {
+		return nil, err
+	}
+	cat, err := s.loadCatalog(ctx)
+	if err != nil {
+		return nil, err
+	}
 	links, err := s.store.ListAccounts(ctx, identityID)
 	if err != nil {
 		return nil, err
 	}
-	st := &state{ident: ident, apps: map[string]access.Application{}, links: map[string]Account{}}
-	st.roles, st.desired = access.Calculate(ident, policies, grants)
-	for _, a := range apps {
-		st.apps[a.ID] = a
-	}
-	for _, l := range links {
-		st.links[l.ApplicationID] = l
-	}
-	return st, nil
+	return cat.state(ident, links), nil
 }
 
 // candidates are enabled applications where the identity has desired access

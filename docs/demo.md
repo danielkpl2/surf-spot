@@ -72,6 +72,15 @@ Click **Retry** on the failed operation → `deactivate · succeeded`, attempt 2
 **Audit** page: identity creation/updates with before/after values, each provisioning outcome,
 the retry request; actor and timestamp on each.
 
+## 8. Policy engine: what-if and batch
+
+- **Roles & policies → Disable…** on "Active Engineering employees": the impact preview lists who
+  would lose which entitlements (and whose accounts would be deactivated). Cancel — nothing is saved.
+- **New policy** (e.g. Engineering → `finance`) → **Preview impact** → Apply. Point out that
+  entitlements from both roles are merged on the one Company Portal account.
+- **Overview → Batch policy evaluation**: every identity evaluated in microseconds against
+  SurfSpot's records, with the pending change per identity; **Provision all** reconciles them.
+
 ## Optional extras
 
 - **Drift**: `curl -s -XPATCH -H 'Authorization: Bearer surfspot-demo-token' -H 'Content-Type: application/scim+json' localhost:8081/scim/v2/Users/<id> -d '{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"active","value":true}]}'`

@@ -1,7 +1,17 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { ApiError, Identity, IdentityInput, Operation, Policy, ProvisionResult } from './models';
+import {
+  ApiError,
+  BatchProvisionResult,
+  Identity,
+  IdentityInput,
+  Operation,
+  Policy,
+  PolicyInput,
+  ProvisionResult,
+  Simulation,
+} from './models';
 
 /** Mutating calls. Reads use httpResource directly in components. */
 @Injectable({ providedIn: 'root' })
@@ -28,18 +38,32 @@ export class Api {
     );
   }
 
-  updatePolicy(p: Policy): Promise<Policy> {
-    const { name, enabled, department, employmentStatus, roleId } = p;
+  updatePolicy(p: PolicyInput & { id: string }): Promise<Policy> {
+    return firstValueFrom(this.http.put<Policy>(`/api/policies/${enc(p.id)}`, policyBody(p)));
+  }
+
+  createPolicy(p: PolicyInput): Promise<Policy> {
+    return firstValueFrom(this.http.post<Policy>('/api/policies', policyBody(p)));
+  }
+
+  /** What-if: impact of creating (no id) or replacing (id) a policy. Saves nothing. */
+  simulatePolicy(p: PolicyInput): Promise<{ policy: Policy; simulation: Simulation }> {
     return firstValueFrom(
-      this.http.put<Policy>(`/api/policies/${enc(p.id)}`, {
-        name,
-        enabled,
-        department,
-        employmentStatus,
-        roleId,
+      this.http.post<{ policy: Policy; simulation: Simulation }>('/api/policies/simulate', {
+        id: p.id,
+        ...policyBody(p),
       }),
     );
   }
+
+  provisionAll(): Promise<BatchProvisionResult> {
+    return firstValueFrom(this.http.post<BatchProvisionResult>('/api/provision', null));
+  }
+}
+
+function policyBody(p: PolicyInput): Omit<PolicyInput, 'id'> {
+  const { name, enabled, department, employmentStatus, roleId } = p;
+  return { name, enabled, department, employmentStatus, roleId };
 }
 
 const enc = encodeURIComponent;

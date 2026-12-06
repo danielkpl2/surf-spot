@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/danielkpl2/surf-spot/internal/access"
 	"github.com/danielkpl2/surf-spot/internal/apperr"
 	"github.com/danielkpl2/surf-spot/internal/audit"
+	"github.com/danielkpl2/surf-spot/internal/evaluation"
 	"github.com/danielkpl2/surf-spot/internal/identity"
 	"github.com/danielkpl2/surf-spot/internal/policy"
 	"github.com/danielkpl2/surf-spot/internal/provisioning"
@@ -50,6 +52,9 @@ func (a *API) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/policies", a.listPolicies)
 	mux.HandleFunc("POST /api/policies", a.createPolicy)
 	mux.HandleFunc("PUT /api/policies/{id}", a.updatePolicy)
+	mux.HandleFunc("POST /api/policies/simulate", a.simulatePolicy)
+	mux.HandleFunc("GET /api/evaluation", a.evaluateAll)
+	mux.HandleFunc("POST /api/provision", a.provisionAll)
 	mux.HandleFunc("GET /api/applications", a.listApplications)
 	mux.HandleFunc("POST /api/applications", a.createApplication)
 	mux.HandleFunc("GET /api/applications/{id}/status", a.applicationStatus)
@@ -200,6 +205,95 @@ func (a *API) updatePolicy(w http.ResponseWriter, r *http.Request) {
 		err = a.audit(r, "policy.updated", "policy", updated.ID, updated)
 	}
 	respond(a, w, http.StatusOK)(updated, err)
+}
+
+// simulatePolicy reports the impact of creating (no id) or replacing (id) a
+// policy without saving it.
+func (a *API) simulatePolicy(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID string `json:"id"`
+		policyInput
+	}
+	if !a.decode(w, r, &in) {
+		return
+	}
+	p := in.policy(in.ID)
+	if err := p.Validate(); err != nil {
+		a.fail(w, err)
+		return
+	}
+	ctx := r.Context()
+	if p.ID != "" {
+		if _, err := a.store.GetPolicy(ctx, p.ID); err != nil {
+			a.fail(w, err)
+			return
+		}
+	}
+	roles, err := a.store.ListRoles(ctx)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	if !slices.ContainsFunc(roles, func(rg sqlite.RoleWithGrants) bool { return rg.ID == p.RoleID }) {
+		a.fail(w, apperr.Validation{"roleId": "unknown role"})
+		return
+	}
+	data, err := a.loadEvaluationInputs(r)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	sim := evaluation.Simulate(data.identities, data.policies, evaluation.WithPolicy(data.policies, p), data.grants)
+	writeJSON(w, http.StatusOK, map[string]any{"policy": p, "simulation": sim})
+}
+
+func (a *API) evaluateAll(w http.ResponseWriter, r *http.Request) {
+	in, err := a.loadEvaluationInputs(r)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	start := time.Now()
+	res := evaluation.Batch(in.identities, in.policies, in.grants, in.records)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"evaluation": res, "evaluatedAt": start.UTC(), "durationMicros": time.Since(start).Microseconds(),
+	})
+}
+
+func (a *API) provisionAll(w http.ResponseWriter, r *http.Request) {
+	respond(a, w, http.StatusOK)(a.provisioning.ProvisionAll(r.Context(), actor(r)))
+}
+
+type evaluationInputs struct {
+	identities []identity.Identity
+	policies   []policy.Policy
+	grants     []access.Grant
+	records    []evaluation.Record
+}
+
+func (a *API) loadEvaluationInputs(r *http.Request) (evaluationInputs, error) {
+	ctx := r.Context()
+	var in evaluationInputs
+	var err error
+	if in.identities, err = a.store.ListIdentities(ctx); err != nil {
+		return in, err
+	}
+	if in.policies, err = a.store.ListPolicies(ctx); err != nil {
+		return in, err
+	}
+	if in.grants, err = a.store.ListGrants(ctx); err != nil {
+		return in, err
+	}
+	accounts, err := a.store.ListAccounts(ctx, "")
+	if err != nil {
+		return in, err
+	}
+	for _, acc := range accounts {
+		in.records = append(in.records, evaluation.Record{
+			IdentityID: acc.IdentityID, ApplicationID: acc.ApplicationID, Active: acc.Active, Entitlements: acc.Entitlements,
+		})
+	}
+	return in, nil
 }
 
 func (a *API) listApplications(w http.ResponseWriter, r *http.Request) {

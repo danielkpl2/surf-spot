@@ -146,6 +146,65 @@ export interface Overview {
   failedOperations: number;
 }
 
+export type PendingAction = 'create' | 'update' | 'deactivate';
+
+export interface PendingChange {
+  applicationId: string;
+  action: PendingAction;
+  desired: string[];
+  recorded: string[];
+}
+
+export interface IdentityEvaluation {
+  identityId: string;
+  name: string;
+  roles: string[];
+  pending: PendingChange[];
+}
+
+export interface EvaluationResponse {
+  evaluation: { identities: number; inSync: number; needsChange: IdentityEvaluation[] };
+  evaluatedAt: string;
+  durationMicros: number;
+}
+
+export interface BatchProvisionResult {
+  identities: number;
+  counts: Partial<Record<OpType, number>>;
+  failed: number;
+  results: ProvisionResult[];
+}
+
+export interface AccessChange {
+  applicationId: string;
+  gained: string[];
+  lost: string[];
+  accessGranted: boolean;
+  accessRemoved: boolean;
+}
+
+export interface Impact {
+  identityId: string;
+  name: string;
+  rolesBefore: string[];
+  rolesAfter: string[];
+  changes: AccessChange[];
+}
+
+export interface Simulation {
+  identities: number;
+  affected: Impact[];
+  gains: number;
+  losses: number;
+}
+
+export type PolicyInput = Pick<
+  Policy,
+  'name' | 'enabled' | 'department' | 'employmentStatus' | 'roleId'
+> & {
+  id?: string;
+};
+
 export interface ApiError {
   error: string;
   fields?: Record<string, string>;
