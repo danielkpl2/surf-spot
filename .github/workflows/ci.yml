@@ -32,3 +32,19 @@ jobs:
         run: make test
       - name: Build binaries (with embedded UI)
         run: make build
+
+  containers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build images
+        run: docker compose build
+      - name: Smoke test
+        run: |
+          docker compose up -d --wait
+          curl -sf -XPOST localhost:8080/api/identities/idn_alice/provision | grep -q '"status":"succeeded"'
+          curl -sf -H 'Authorization: Bearer surfspot-demo-token' localhost:8081/scim/v2/Users | grep -q idn_alice
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs

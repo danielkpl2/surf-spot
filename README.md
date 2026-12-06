@@ -31,6 +31,14 @@ make reset-demo   # with both processes stopped: delete both databases; next sta
 make test         # gofmt check, go vet, go test -race ./..., UI typecheck + unit tests
 ```
 
+Containers (Docker or Colima): `make docker-up` builds two ~32 MB distroless, non-root images
+(multi-stage `Dockerfile`, targets `platform` and `simulated-client`) and starts them with
+`compose.yaml` (named volumes for the two SQLite files, healthchecks, the platform waits for the
+client to be healthy). `make docker-down` stops them; `make docker-reset` also deletes the data.
+`AUTO_PROVISION=true make docker-up` enables the worker. Inside Compose the platform calls the
+client at `http://simulated-client:8081/scim/v2`; `CLIENT_CONSOLE_URL` keeps dashboard links
+pointing at `http://localhost:8081/`.
+
 UI development: `make build`, start `./bin/simulated-client` and `./bin/platform`, then in
 another terminal `cd web && npm start` (Angular dev server on :4200, proxies `/api` to :8080).
 

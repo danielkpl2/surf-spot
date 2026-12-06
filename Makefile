@@ -1,4 +1,4 @@
-.PHONY: build ui run test test-go test-web fmt reset-demo
+.PHONY: build ui run test test-go test-web fmt reset-demo docker-up docker-down docker-reset
 
 # Load .env if present (demo defaults are built into the binaries otherwise).
 ifneq (,$(wildcard .env))
@@ -40,3 +40,15 @@ fmt:
 reset-demo:
 	rm -f data/platform.db* data/client.db*
 	@echo "Demo data removed; the next start re-seeds."
+
+# Containers (Docker / Colima). Data lives in named volumes.
+docker-up:
+	docker compose up -d --build
+	@echo "Platform http://localhost:8080 · client http://localhost:8081"
+
+docker-down:
+	docker compose down
+
+# Remove the containers and their data volumes (re-seeds on next docker-up).
+docker-reset:
+	docker compose down -v

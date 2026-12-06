@@ -42,6 +42,7 @@ cd web && npm start             # UI dev server on :4200, proxies /api to :8080 
 cd web && npx prettier --write "src/**/*.{ts,css,html}"
 ```
 
+- Containers: `colima start` (Colima VM, 4 CPU/4 GB/20 GB), then `make docker-up` / `docker-down` / `docker-reset`. Classic builder (no buildx installed). `colima stop` when finished.
 - Without `make ui`, `go build` still works and the platform serves a "UI not built" page at `/`. Running `npm run build` directly deletes `web/dist/browser/.gitkeep`; restore it (`touch`) or use `make ui`.
 - Demo walkthrough: `docs/demo.md`. Failure injection: `curl -XPOST localhost:8081/admin/fail-next` (writes only; `{"includeReads":true}` for reads too).
 - UI verification: drive the running app in a browser (or `curl` the API); the identity detail page is the main demo screen.
