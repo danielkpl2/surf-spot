@@ -83,23 +83,31 @@ func (s *Store) CreateIdentity(ctx context.Context, i identity.Identity) (identi
 	if i.Kind == "" {
 		i.Kind = identity.KindHuman
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO identities (id, external_id, user_name, given_name, family_name, email, department, job_title, employment_status, kind, owner_id, created_at, updated_at)
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO identities (id, external_id, user_name, given_name, family_name, email, department, job_title, employment_status, kind, owner_id, created_at, updated_at)
 		VALUES (?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?)`,
-		i.ID, i.ExternalID, i.UserName, i.GivenName, i.FamilyName, i.Email, i.Department, i.JobTitle, i.EmploymentStatus, i.Kind, i.OwnerID, FormatTime(now), FormatTime(now))
+			i.ID, i.ExternalID, i.UserName, i.GivenName, i.FamilyName, i.Email, i.Department, i.JobTitle, i.EmploymentStatus, i.Kind, i.OwnerID, FormatTime(now), FormatTime(now)); err != nil {
+			return err
+		}
+		return enqueue(ctx, tx, eventIdentityChanged, i.ID)
+	})
 	return i, conflict(err, "identity with this userName or externalId")
 }
 
 func (s *Store) UpdateIdentity(ctx context.Context, i identity.Identity) (identity.Identity, error) {
 	i.UpdatedAt = time.Now().UTC()
-	res, err := s.db.ExecContext(ctx, `UPDATE identities SET external_id = NULLIF(?, ''), user_name = ?, given_name = ?, family_name = ?, email = ?, department = ?, job_title = ?, employment_status = ?, kind = ?, owner_id = NULLIF(?, ''), updated_at = ? WHERE id = ?`,
-		i.ExternalID, i.UserName, i.GivenName, i.FamilyName, i.Email, i.Department, i.JobTitle, i.EmploymentStatus, i.Kind, i.OwnerID, FormatTime(i.UpdatedAt), i.ID)
-	if err != nil {
-		return i, conflict(err, "identity with this userName or externalId")
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return i, notFound(sql.ErrNoRows, "identity", i.ID)
-	}
-	return i, nil
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE identities SET external_id = NULLIF(?, ''), user_name = ?, given_name = ?, family_name = ?, email = ?, department = ?, job_title = ?, employment_status = ?, kind = ?, owner_id = NULLIF(?, ''), updated_at = ? WHERE id = ?`,
+			i.ExternalID, i.UserName, i.GivenName, i.FamilyName, i.Email, i.Department, i.JobTitle, i.EmploymentStatus, i.Kind, i.OwnerID, FormatTime(i.UpdatedAt), i.ID)
+		if err != nil {
+			return conflict(err, "identity with this userName or externalId")
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return notFound(sql.ErrNoRows, "identity", i.ID)
+		}
+		return enqueue(ctx, tx, eventIdentityChanged, i.ID)
+	})
+	return i, err
 }
 
 func (s *Store) GetIdentity(ctx context.Context, id string) (identity.Identity, error) {
@@ -178,6 +186,9 @@ func (s *Store) CreateRole(ctx context.Context, r policy.Role, grants []access.G
 			return RoleWithGrants{}, err
 		}
 	}
+	if err := enqueue(ctx, tx, eventCatalogChanged, ""); err != nil {
+		return RoleWithGrants{}, err
+	}
 	return RoleWithGrants{Role: r, Grants: grants}, tx.Commit()
 }
 
@@ -230,20 +241,31 @@ func (s *Store) CreatePolicy(ctx context.Context, p policy.Policy) (policy.Polic
 		p.ID = NewID("pol")
 	}
 	p.CreatedAt, p.UpdatedAt = now, now
-	_, err := s.db.ExecContext(ctx, `INSERT INTO policies (id, name, enabled, department, employment_status, kind, role_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, p.Name, p.Enabled, p.Department, p.EmploymentStatus, p.Kind, p.RoleID, FormatTime(now), FormatTime(now))
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO policies (id, name, enabled, department, employment_status, kind, role_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			p.ID, p.Name, p.Enabled, p.Department, p.EmploymentStatus, p.Kind, p.RoleID, FormatTime(now), FormatTime(now)); err != nil {
+			return err
+		}
+		return enqueue(ctx, tx, eventCatalogChanged, "")
+	})
 	return p, policyErr(err)
 }
 
 func (s *Store) UpdatePolicy(ctx context.Context, p policy.Policy) (policy.Policy, error) {
 	p.UpdatedAt = time.Now().UTC()
-	res, err := s.db.ExecContext(ctx, `UPDATE policies SET name = ?, enabled = ?, department = ?, employment_status = ?, kind = ?, role_id = ?, updated_at = ? WHERE id = ?`,
-		p.Name, p.Enabled, p.Department, p.EmploymentStatus, p.Kind, p.RoleID, FormatTime(p.UpdatedAt), p.ID)
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE policies SET name = ?, enabled = ?, department = ?, employment_status = ?, kind = ?, role_id = ?, updated_at = ? WHERE id = ?`,
+			p.Name, p.Enabled, p.Department, p.EmploymentStatus, p.Kind, p.RoleID, FormatTime(p.UpdatedAt), p.ID)
+		if err != nil {
+			return policyErr(err)
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return notFound(sql.ErrNoRows, "policy", p.ID)
+		}
+		return enqueue(ctx, tx, eventCatalogChanged, "")
+	})
 	if err != nil {
-		return p, policyErr(err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return p, notFound(sql.ErrNoRows, "policy", p.ID)
+		return p, err
 	}
 	return s.GetPolicy(ctx, p.ID)
 }
@@ -270,8 +292,13 @@ func (s *Store) CreateSoDRule(ctx context.Context, r access.SoDRule) (access.SoD
 	if r.ID == "" {
 		r.ID = NewID("sod")
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO sod_rules (id, name, application_id, entitlement_a, entitlement_b, description, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		r.ID, r.Name, r.ApplicationID, r.EntitlementA, r.EntitlementB, r.Description, FormatTime(time.Now()))
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO sod_rules (id, name, application_id, entitlement_a, entitlement_b, description, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			r.ID, r.Name, r.ApplicationID, r.EntitlementA, r.EntitlementB, r.Description, FormatTime(time.Now())); err != nil {
+			return err
+		}
+		return enqueue(ctx, tx, eventCatalogChanged, "")
+	})
 	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
 		return r, apperr.Validation{"applicationId": "unknown application"}
 	}
