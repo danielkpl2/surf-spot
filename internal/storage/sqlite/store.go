@@ -64,12 +64,12 @@ func queryAll[T any](ctx context.Context, db *sql.DB, scan func(scanner) (T, err
 
 // --- identities ---
 
-const identityColumns = `id, COALESCE(external_id, ''), user_name, given_name, family_name, email, department, job_title, employment_status, created_at, updated_at`
+const identityColumns = `id, COALESCE(external_id, ''), user_name, given_name, family_name, email, department, job_title, employment_status, kind, COALESCE(owner_id, ''), created_at, updated_at`
 
 func scanIdentity(r scanner) (identity.Identity, error) {
 	var i identity.Identity
 	var created, updated string
-	err := r.Scan(&i.ID, &i.ExternalID, &i.UserName, &i.GivenName, &i.FamilyName, &i.Email, &i.Department, &i.JobTitle, &i.EmploymentStatus, &created, &updated)
+	err := r.Scan(&i.ID, &i.ExternalID, &i.UserName, &i.GivenName, &i.FamilyName, &i.Email, &i.Department, &i.JobTitle, &i.EmploymentStatus, &i.Kind, &i.OwnerID, &created, &updated)
 	i.CreatedAt, i.UpdatedAt = ParseTime(created), ParseTime(updated)
 	return i, err
 }
@@ -80,16 +80,19 @@ func (s *Store) CreateIdentity(ctx context.Context, i identity.Identity) (identi
 		i.ID = NewID("idn")
 	}
 	i.CreatedAt, i.UpdatedAt = now, now
-	_, err := s.db.ExecContext(ctx, `INSERT INTO identities (id, external_id, user_name, given_name, family_name, email, department, job_title, employment_status, created_at, updated_at)
-		VALUES (?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		i.ID, i.ExternalID, i.UserName, i.GivenName, i.FamilyName, i.Email, i.Department, i.JobTitle, i.EmploymentStatus, FormatTime(now), FormatTime(now))
+	if i.Kind == "" {
+		i.Kind = identity.KindHuman
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO identities (id, external_id, user_name, given_name, family_name, email, department, job_title, employment_status, kind, owner_id, created_at, updated_at)
+		VALUES (?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?)`,
+		i.ID, i.ExternalID, i.UserName, i.GivenName, i.FamilyName, i.Email, i.Department, i.JobTitle, i.EmploymentStatus, i.Kind, i.OwnerID, FormatTime(now), FormatTime(now))
 	return i, conflict(err, "identity with this userName or externalId")
 }
 
 func (s *Store) UpdateIdentity(ctx context.Context, i identity.Identity) (identity.Identity, error) {
 	i.UpdatedAt = time.Now().UTC()
-	res, err := s.db.ExecContext(ctx, `UPDATE identities SET external_id = NULLIF(?, ''), user_name = ?, given_name = ?, family_name = ?, email = ?, department = ?, job_title = ?, employment_status = ?, updated_at = ? WHERE id = ?`,
-		i.ExternalID, i.UserName, i.GivenName, i.FamilyName, i.Email, i.Department, i.JobTitle, i.EmploymentStatus, FormatTime(i.UpdatedAt), i.ID)
+	res, err := s.db.ExecContext(ctx, `UPDATE identities SET external_id = NULLIF(?, ''), user_name = ?, given_name = ?, family_name = ?, email = ?, department = ?, job_title = ?, employment_status = ?, kind = ?, owner_id = NULLIF(?, ''), updated_at = ? WHERE id = ?`,
+		i.ExternalID, i.UserName, i.GivenName, i.FamilyName, i.Email, i.Department, i.JobTitle, i.EmploymentStatus, i.Kind, i.OwnerID, FormatTime(i.UpdatedAt), i.ID)
 	if err != nil {
 		return i, conflict(err, "identity with this userName or externalId")
 	}
@@ -102,6 +105,11 @@ func (s *Store) UpdateIdentity(ctx context.Context, i identity.Identity) (identi
 func (s *Store) GetIdentity(ctx context.Context, id string) (identity.Identity, error) {
 	i, err := scanIdentity(s.db.QueryRowContext(ctx, `SELECT `+identityColumns+` FROM identities WHERE id = ?`, id))
 	return i, notFound(err, "identity", id)
+}
+
+// ListOwnedIdentities returns the non-human identities owned by ownerID.
+func (s *Store) ListOwnedIdentities(ctx context.Context, ownerID string) ([]identity.Identity, error) {
+	return queryAll(ctx, s.db, scanIdentity, `SELECT `+identityColumns+` FROM identities WHERE owner_id = ? ORDER BY given_name, id`, ownerID)
 }
 
 func (s *Store) ListIdentities(ctx context.Context) ([]identity.Identity, error) {
@@ -206,12 +214,12 @@ func (s *Store) ListGrants(ctx context.Context) ([]access.Grant, error) {
 
 // --- policies ---
 
-const policyColumns = `id, name, enabled, department, employment_status, role_id, created_at, updated_at`
+const policyColumns = `id, name, enabled, department, employment_status, kind, role_id, created_at, updated_at`
 
 func scanPolicy(r scanner) (policy.Policy, error) {
 	var p policy.Policy
 	var created, updated string
-	err := r.Scan(&p.ID, &p.Name, &p.Enabled, &p.Department, &p.EmploymentStatus, &p.RoleID, &created, &updated)
+	err := r.Scan(&p.ID, &p.Name, &p.Enabled, &p.Department, &p.EmploymentStatus, &p.Kind, &p.RoleID, &created, &updated)
 	p.CreatedAt, p.UpdatedAt = ParseTime(created), ParseTime(updated)
 	return p, err
 }
@@ -222,15 +230,15 @@ func (s *Store) CreatePolicy(ctx context.Context, p policy.Policy) (policy.Polic
 		p.ID = NewID("pol")
 	}
 	p.CreatedAt, p.UpdatedAt = now, now
-	_, err := s.db.ExecContext(ctx, `INSERT INTO policies (id, name, enabled, department, employment_status, role_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, p.Name, p.Enabled, p.Department, p.EmploymentStatus, p.RoleID, FormatTime(now), FormatTime(now))
+	_, err := s.db.ExecContext(ctx, `INSERT INTO policies (id, name, enabled, department, employment_status, kind, role_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, p.Name, p.Enabled, p.Department, p.EmploymentStatus, p.Kind, p.RoleID, FormatTime(now), FormatTime(now))
 	return p, policyErr(err)
 }
 
 func (s *Store) UpdatePolicy(ctx context.Context, p policy.Policy) (policy.Policy, error) {
 	p.UpdatedAt = time.Now().UTC()
-	res, err := s.db.ExecContext(ctx, `UPDATE policies SET name = ?, enabled = ?, department = ?, employment_status = ?, role_id = ?, updated_at = ? WHERE id = ?`,
-		p.Name, p.Enabled, p.Department, p.EmploymentStatus, p.RoleID, FormatTime(p.UpdatedAt), p.ID)
+	res, err := s.db.ExecContext(ctx, `UPDATE policies SET name = ?, enabled = ?, department = ?, employment_status = ?, kind = ?, role_id = ?, updated_at = ? WHERE id = ?`,
+		p.Name, p.Enabled, p.Department, p.EmploymentStatus, p.Kind, p.RoleID, FormatTime(p.UpdatedAt), p.ID)
 	if err != nil {
 		return p, policyErr(err)
 	}

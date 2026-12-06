@@ -31,6 +31,7 @@ type Policy struct {
 	Enabled          bool            `json:"enabled"`
 	Department       string          `json:"department"`
 	EmploymentStatus identity.Status `json:"employmentStatus"`
+	Kind             identity.Kind   `json:"kind"` // "" = any kind
 	RoleID           string          `json:"roleId"`
 	CreatedAt        time.Time       `json:"createdAt"`
 	UpdatedAt        time.Time       `json:"updatedAt"`
@@ -47,6 +48,9 @@ func (p Policy) Validate() error {
 	if p.EmploymentStatus != "" && !p.EmploymentStatus.Valid() {
 		v["employmentStatus"] = "must be empty, active, inactive or terminated"
 	}
+	if p.Kind != "" && !p.Kind.Valid() {
+		v["kind"] = "must be empty, human, service or agent"
+	}
 	return v.Err()
 }
 
@@ -56,7 +60,12 @@ func (p Policy) Matches(id identity.Identity) bool {
 	if !p.Enabled || id.EmploymentStatus != identity.StatusActive {
 		return false
 	}
-	return condition(p.Department, id.Department) && condition(string(p.EmploymentStatus), string(id.EmploymentStatus))
+	kind := id.Kind
+	if kind == "" {
+		kind = identity.KindHuman
+	}
+	return condition(p.Department, id.Department) && condition(string(p.EmploymentStatus), string(id.EmploymentStatus)) &&
+		condition(string(p.Kind), string(kind))
 }
 
 func condition(want, got string) bool {
