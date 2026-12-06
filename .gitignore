@@ -13,8 +13,14 @@ coverage.out
 
 # Angular / Node
 node_modules/
-dist/
 .angular/
+/web/out-tsc/
+/web/coverage/
+# Angular build output is embedded by web/embed.go; keep only the placeholder.
+/web/dist/*
+!/web/dist/browser/
+/web/dist/browser/*
+!/web/dist/browser/.gitkeep
 
 # Env / OS / editors
 .env

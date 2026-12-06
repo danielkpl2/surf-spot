@@ -25,19 +25,26 @@ SurfSpot: a small Identity Governance and Administration (IGA) demo (play on Sai
   - `storage/sqlite` — `Open` + embedded migrations (both processes), platform `Store`, idempotent `Seed` (fixed IDs such as `idn_alice`, `app_company_portal`).
   - `httpapi` — platform JSON API; `simclient` — simulated client; `testenv` — integration-test wiring (temp DBs + simulated client on httptest).
 - `migrations/platform`, `migrations/client` — `NNNN_name.sql`, embedded, applied in order.
-- `web/` — Angular 22 app (standalone components, signals, no NgModules, no component library).
+- `web/` — Angular 22 app (zoneless, standalone components, signals, `httpResource` for reads, `Api` service in `src/app/api/api.ts` for mutations, types in `src/app/api/models.ts` mirroring the Go JSON, lazy routes in `src/app/app.routes.ts`, pages in `src/app/pages/`, one global `src/styles.css`). No NgModules, no component library.
 - `docs/` — `architecture.md`, `demo.md` (committed) and the spec (ignored).
 - Data: `data/platform.db` and `data/client.db` (gitignored). The two stores must stay separate; the platform only reaches the client over HTTP.
 
 ## Commands
 
 ```bash
-make run          # build UI, start platform + simulated client
-make test         # gofmt check, go vet, go test -race ./...
+make run          # make ui + make build, then start simulated client (:8081) + platform (:8080); Ctrl-C stops both
+make build        # Go binaries into bin/
+make ui           # npm ci + ng build into web/dist/browser (embedded by web/embed.go), restores .gitkeep
+make test         # test-go (gofmt check, go vet, go test -race ./...) + test-web (tsc typecheck, vitest)
 make reset-demo   # delete both SQLite files (stop processes first)
 go test ./internal/policy/...   # single package
-cd web && npx ng serve          # UI dev server, proxies /api to :8080
+cd web && npm start             # UI dev server on :4200, proxies /api to :8080 (run the Go binaries separately)
+cd web && npx prettier --write "src/**/*.{ts,css,html}"
 ```
+
+- Without `make ui`, `go build` still works and the platform serves a "UI not built" page at `/`. Running `npm run build` directly deletes `web/dist/browser/.gitkeep`; restore it (`touch`) or use `make ui`.
+- Demo walkthrough: `docs/demo.md`. Failure injection: `curl -XPOST localhost:8081/admin/fail-next` (writes only; `{"includeReads":true}` for reads too).
+- UI verification: drive the running app in a browser (or `curl` the API); the identity detail page is the main demo screen.
 
 (Keep this list in sync with the `Makefile`.)
 

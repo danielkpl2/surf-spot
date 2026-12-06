@@ -95,20 +95,34 @@ func TestUserLifecycle(t *testing.T) {
 	}
 }
 
-func TestFailNext(t *testing.T) {
+func TestFailNextAffectsWritesOnly(t *testing.T) {
 	srv := newServer(t)
 	if status, _ := call(t, srv, "POST", "/admin/fail-next", "", `{"count":2,"status":500}`); status != http.StatusOK {
 		t.Fatalf("arm: %d", status)
 	}
-	for range 2 {
-		status, body := call(t, srv, "GET", "/scim/v2/Users", "tok", "")
+	if status, _ := call(t, srv, "GET", "/scim/v2/Users", "tok", ""); status != http.StatusOK {
+		t.Fatalf("read during write-only failure: status %d, want 200", status)
+	}
+	for i := range 2 {
+		status, body := call(t, srv, "POST", "/scim/v2/Users", "tok", `{"userName":"u`+string(rune('a'+i))+`"}`)
 		var e scim.Error
 		json.Unmarshal(body, &e)
 		if status != 500 || e.Status != "500" {
 			t.Fatalf("expected injected failure, got %d %s", status, body)
 		}
 	}
+	if status, _ := call(t, srv, "POST", "/scim/v2/Users", "tok", `{"userName":"ok"}`); status != http.StatusCreated {
+		t.Fatalf("after failures: status %d, want 201", status)
+	}
+}
+
+func TestFailNextIncludingReads(t *testing.T) {
+	srv := newServer(t)
+	call(t, srv, "POST", "/admin/fail-next", "", `{"includeReads":true}`)
+	if status, _ := call(t, srv, "GET", "/scim/v2/Users", "tok", ""); status != http.StatusServiceUnavailable {
+		t.Fatalf("read: status %d, want 503", status)
+	}
 	if status, _ := call(t, srv, "GET", "/scim/v2/Users", "tok", ""); status != http.StatusOK {
-		t.Fatalf("after failures: status %d, want 200", status)
+		t.Fatalf("after failure: status %d, want 200", status)
 	}
 }

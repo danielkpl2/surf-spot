@@ -84,10 +84,11 @@ func New(t *testing.T) *Env {
 	}
 }
 
-// FailNext makes the simulated client fail its next n SCIM requests.
-func (e *Env) FailNext(t *testing.T, n int) {
+// FailNext makes the simulated client fail its next n SCIM writes (and reads
+// too if includeReads).
+func (e *Env) FailNext(t *testing.T, n int, includeReads bool) {
 	t.Helper()
-	body := strings.NewReader(`{"count":` + strconv.Itoa(n) + `,"status":503}`)
+	body := strings.NewReader(`{"count":` + strconv.Itoa(n) + `,"status":503,"includeReads":` + strconv.FormatBool(includeReads) + `}`)
 	resp, err := e.Client.Client().Post(e.Client.URL+"/admin/fail-next", "application/json", body)
 	if err != nil {
 		t.Fatal(err)

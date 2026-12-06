@@ -104,7 +104,7 @@ func TestLifecycleOverHTTP(t *testing.T) {
 
 func TestRetryOverHTTP(t *testing.T) {
 	srv, env := newAPI(t)
-	env.FailNext(t, 1)
+	env.FailNext(t, 1, false)
 	var res struct {
 		Operations []operation `json:"operations"`
 	}

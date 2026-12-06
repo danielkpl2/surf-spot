@@ -52,6 +52,7 @@ func (a *API) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/policies/{id}", a.updatePolicy)
 	mux.HandleFunc("GET /api/applications", a.listApplications)
 	mux.HandleFunc("POST /api/applications", a.createApplication)
+	mux.HandleFunc("GET /api/applications/{id}/status", a.applicationStatus)
 
 	mux.HandleFunc("GET /api/accounts", a.listAccounts)
 	mux.HandleFunc("GET /api/operations", a.listOperations)
@@ -228,6 +229,23 @@ func (a *API) createApplication(w http.ResponseWriter, r *http.Request) {
 		err = a.audit(r, "application.created", "application", created.ID, created)
 	}
 	respond(a, w, http.StatusCreated)(created, err)
+}
+
+func (a *API) applicationStatus(w http.ResponseWriter, r *http.Request) {
+	app, err := a.store.GetApplication(r.Context(), r.PathValue("id"))
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	status := struct {
+		OK        bool      `json:"ok"`
+		Error     string    `json:"error,omitempty"`
+		CheckedAt time.Time `json:"checkedAt"`
+	}{OK: true, CheckedAt: time.Now().UTC()}
+	if err := a.provisioning.CheckConnection(r.Context(), app); err != nil {
+		status.OK, status.Error = false, err.Error()
+	}
+	writeJSON(w, http.StatusOK, status)
 }
 
 // --- accounts, operations, audit ---

@@ -28,6 +28,7 @@ type Server struct {
 	mu         sync.Mutex
 	failCount  int
 	failStatus int
+	failReads  bool
 }
 
 // New returns a server backed by db (already migrated with the client
@@ -61,7 +62,7 @@ func (s *Server) scimOnly(next http.HandlerFunc) http.HandlerFunc {
 			scim.WriteError(w, http.StatusUnauthorized, "", "missing or invalid bearer token")
 			return
 		}
-		if status := s.takeFailure(); status != 0 {
+		if status := s.takeFailure(r.Method); status != 0 {
 			s.log.Info("injected failure", "method", r.Method, "path", r.URL.Path, "status", status)
 			scim.WriteError(w, status, "", "injected failure (demo): the simulated client is unavailable")
 			return
@@ -71,10 +72,13 @@ func (s *Server) scimOnly(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func (s *Server) takeFailure() int {
+// takeFailure consumes one injected failure. By default only writes (POST,
+// PATCH) fail, so read-only views such as the platform's live access check
+// don't use up a failure meant for a provisioning change.
+func (s *Server) takeFailure(method string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.failCount == 0 {
+	if s.failCount == 0 || (method == http.MethodGet && !s.failReads) {
 		return 0
 	}
 	s.failCount--
@@ -283,8 +287,9 @@ func normaliseValues(vs []string) []string {
 
 func (s *Server) failNext(w http.ResponseWriter, r *http.Request) {
 	in := struct {
-		Count  int `json:"count"`
-		Status int `json:"status"`
+		Count        int  `json:"count"`
+		Status       int  `json:"status"`
+		IncludeReads bool `json:"includeReads"`
 	}{Count: 1, Status: http.StatusServiceUnavailable}
 	if r.ContentLength != 0 {
 		if err := decode(http.MaxBytesReader(w, r.Body, maxBody), &in); err != nil {
@@ -297,10 +302,10 @@ func (s *Server) failNext(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	s.failCount, s.failStatus = in.Count, in.Status
+	s.failCount, s.failStatus, s.failReads = in.Count, in.Status, in.IncludeReads
 	s.mu.Unlock()
-	s.log.Info("failure injection armed", "count", in.Count, "status", in.Status)
-	writeJSON(w, http.StatusOK, map[string]int{"pendingFailures": in.Count, "status": in.Status})
+	s.log.Info("failure injection armed", "count", in.Count, "status", in.Status, "includeReads", in.IncludeReads)
+	writeJSON(w, http.StatusOK, map[string]any{"pendingFailures": in.Count, "status": in.Status, "includeReads": in.IncludeReads})
 }
 
 func (s *Server) reset(w http.ResponseWriter, r *http.Request) {

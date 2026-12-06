@@ -1,4 +1,4 @@
-.PHONY: build run test fmt reset-demo
+.PHONY: build ui run test test-go test-web fmt reset-demo
 
 # Load .env if present (demo defaults are built into the binaries otherwise).
 ifneq (,$(wildcard .env))
@@ -10,17 +10,28 @@ build:
 	go build -o bin/platform ./cmd/platform
 	go build -o bin/simulated-client ./cmd/simulated-client
 
-# Start the simulated client and the platform; Ctrl-C stops both.
-run: build
+# Build the Angular UI into web/dist/browser (embedded by the platform binary).
+ui:
+	cd web && npm ci --no-audit --no-fund && npm run build
+	touch web/dist/browser/.gitkeep
+
+# Build UI and binaries, then start the simulated client and the platform;
+# Ctrl-C stops both.
+run: ui build
 	@trap 'kill 0' INT TERM EXIT; \
 	./bin/simulated-client & \
 	./bin/platform & \
 	wait
 
-test:
+test: test-go test-web
+
+test-go:
 	@test -z "$$(gofmt -l .)" || (echo "gofmt needed:"; gofmt -l .; exit 1)
 	go vet ./...
 	go test -race ./...
+
+test-web:
+	cd web && npm run typecheck && npm test
 
 fmt:
 	gofmt -w .

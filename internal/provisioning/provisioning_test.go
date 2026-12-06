@@ -141,7 +141,7 @@ func TestDetectsDriftInTarget(t *testing.T) {
 
 func TestFailureIsRecordedAndRetrySucceeds(t *testing.T) {
 	env := testenv.New(t)
-	env.FailNext(t, 1)
+	env.FailNext(t, 1, false)
 	failed := provision(t, env)
 	if failed.Status != provisioning.StatusFailed || failed.ErrorMessage == "" {
 		t.Fatalf("expected failed operation, got %+v", failed)
@@ -153,7 +153,7 @@ func TestFailureIsRecordedAndRetrySucceeds(t *testing.T) {
 		t.Fatal("identity changed by failure")
 	}
 	stored, _ := env.Store.GetOperation(ctx, failed.ID)
-	assertOp(t, stored, provisioning.OpReconcile, provisioning.StatusFailed)
+	assertOp(t, stored, provisioning.OpCreate, provisioning.StatusFailed)
 
 	retried, err := env.Provisioning.Retry(ctx, "test", failed.ID)
 	if err != nil {
@@ -179,13 +179,25 @@ func TestFailureIsRecordedAndRetrySucceeds(t *testing.T) {
 	}
 }
 
+func TestLookupFailureIsRecordedAsReconcile(t *testing.T) {
+	env := testenv.New(t)
+	env.FailNext(t, 1, true)
+	failed := provision(t, env)
+	assertOp(t, failed, provisioning.OpReconcile, provisioning.StatusFailed)
+	retried, err := env.Provisioning.Retry(ctx, "test", failed.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertOp(t, retried, provisioning.OpCreate, provisioning.StatusSucceeded)
+}
+
 func TestRetryUsesCurrentStateNotStaleRequest(t *testing.T) {
 	env := testenv.New(t)
 	provision(t, env)
 
 	// Termination fails at the target...
 	update(t, env, func(in *identity.Input) { in.EmploymentStatus = identity.StatusTerminated })
-	env.FailNext(t, 1)
+	env.FailNext(t, 1, false)
 	failed := provision(t, env)
 	if failed.Status != provisioning.StatusFailed {
 		t.Fatalf("expected failure, got %+v", failed)
@@ -206,7 +218,7 @@ func TestRetryUsesCurrentStateNotStaleRequest(t *testing.T) {
 
 func TestSuccessSupersedesEarlierFailures(t *testing.T) {
 	env := testenv.New(t)
-	env.FailNext(t, 1)
+	env.FailNext(t, 1, false)
 	failed := provision(t, env)
 	assertOp(t, provision(t, env), provisioning.OpCreate, provisioning.StatusSucceeded)
 	if stored, _ := env.Store.GetOperation(ctx, failed.ID); stored.Status != provisioning.StatusSuperseded {

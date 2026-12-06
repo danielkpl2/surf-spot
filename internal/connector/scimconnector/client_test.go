@@ -66,7 +66,7 @@ func TestConnectorSendsToken(t *testing.T) {
 
 func TestConnectorReportsTargetErrors(t *testing.T) {
 	env := testenv.New(t)
-	env.FailNext(t, 1)
+	env.FailNext(t, 1, true)
 	_, err := env.SCIM.FindUserByExternalID(context.Background(), "idn_x")
 	if err == nil || errors.Is(err, connector.ErrNotFound) {
 		t.Fatalf("expected target failure, got %v", err)

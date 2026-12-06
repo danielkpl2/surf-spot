@@ -19,6 +19,7 @@ import (
 	"github.com/danielkpl2/surf-spot/internal/provisioning"
 	"github.com/danielkpl2/surf-spot/internal/storage/sqlite"
 	"github.com/danielkpl2/surf-spot/migrations"
+	"github.com/danielkpl2/surf-spot/web"
 )
 
 func main() {
@@ -58,6 +59,7 @@ func run(log *slog.Logger) error {
 	api := httpapi.New(store, identity.NewService(store), provisioning.NewService(store, connectFn), log)
 	mux := http.NewServeMux()
 	api.Routes(mux)
+	mux.Handle("/", httpapi.SPA(web.Assets()))
 
 	srv := &http.Server{Addr: addr, Handler: httpapi.LogRequests(log, mux), ReadHeaderTimeout: 5 * time.Second}
 	return serve(ctx, log, srv, "platform", "db", dbPath)

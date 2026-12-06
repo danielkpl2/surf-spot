@@ -28,10 +28,10 @@ var pageTmpl = template.Must(template.New("page").Parse(`<!doctype html>
 <h1>Company Portal</h1>
 <p class="sub">Simulated client application. This page shows this system's <strong>own</strong> account store, independent of SurfSpot. Accounts are changed only through its SCIM 2.0 API.</p>
 <div class="bar">
-  <button onclick="post('/admin/fail-next')">Fail next request</button>
+  <button onclick="post('/admin/fail-next')" title="The next SCIM write (create/update) returns 503">Fail next write</button>
   <button onclick="if (confirm('Delete all accounts in the simulated client?')) post('/admin/reset')">Reset client</button>
   <a href="/">Refresh</a>
-  {{if .PendingFailures}}<span class="warn">Next {{.PendingFailures}} SCIM request(s) will fail.</span>{{end}}
+  {{if .PendingFailures}}<span class="warn">Next {{.PendingFailures}} SCIM write(s) will fail.</span>{{end}}
 </div>
 <table>
   <thead><tr><th>SCIM id</th><th>externalId</th><th>userName</th><th>Name</th><th>Email</th><th>Title</th><th>Status</th><th>Entitlements</th><th>Version</th><th>Last modified</th></tr></thead>

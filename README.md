@@ -1,0 +1,165 @@
+# SurfSpot
+
+A small Identity Governance and Administration (IGA) demo: a Go platform that keeps a
+directory of people, turns attribute-based policies into desired access, and provisions,
+updates and deactivates accounts in a **separate** application over **SCIM 2.0**. An Angular
+dashboard shows what a person *should* have next to what the target application *actually* has.
+
+This is an interview/demo project, not a production identity platform.
+
+```text
+Angular UI ──HTTP/JSON──▶ platform (Go, :8080) ──SCIM 2.0 + Bearer──▶ simulated client (Go, :8081)
+                          platform.db (SQLite)                         client.db (SQLite) + own page
+```
+
+## Quick start
+
+Requirements: Go 1.27+, Node 22.22+/24.15+/26+ (for the UI build), `make`.
+
+```bash
+make run          # builds the UI and both binaries, starts the simulated client and the platform
+```
+
+- Platform dashboard: <http://localhost:8080>
+- Simulated client ("Company Portal") — its own view of its own accounts: <http://localhost:8081>
+
+Ctrl-C stops both. On first start the platform seeds the demo data (Company Portal, roles
+`engineering`/`finance`, two policies, Alice Smith in Engineering). Seeding is idempotent.
+
+```bash
+make reset-demo   # with both processes stopped: delete both databases; next start re-seeds
+make test         # gofmt check, go vet, go test -race ./..., UI typecheck + unit tests
+```
+
+UI development: `make build`, start `./bin/simulated-client` and `./bin/platform`, then in
+another terminal `cd web && npm start` (Angular dev server on :4200, proxies `/api` to :8080).
+
+Configuration (environment variables, defaults in `.env.example`; `make` loads `.env` if
+present): `SCIM_TOKEN`, `PLATFORM_ADDR`, `PLATFORM_DB`, `CLIENT_ADDR`, `CLIENT_DB`,
+`CLIENT_BASE_URL`. The SCIM token is a demo-only value shared by both processes.
+
+## Demo script
+
+Full version with talking points and a curl-only variant: [docs/demo.md](docs/demo.md).
+
+1. `make reset-demo && make run`; open <http://localhost:8080> and <http://localhost:8081> side by side.
+2. **Joiner** — Identities → Alice Smith. Evaluated role `engineering`; desired access
+   *active, developer*; the client has *no account*. Click **Provision** → `create · succeeded`.
+   The client page shows Alice, active, `developer`, with a SCIM `id` and `externalId = idn_alice`.
+3. **Idempotency** — Provision again → `noop`. No duplicate account.
+4. **Mover** — Edit → department `Finance` → Save → Provision → `update`. Same SCIM `id`, now
+   `finance` instead of `developer`.
+5. **Failure** — on the client page click **Fail next write**. In SurfSpot click **Terminate**,
+   then **Provision** → `deactivate · failed` with the client's 503 error; the account is still
+   active in the client and the access table says *needs deactivate*.
+6. **Retry** — click **Retry** → `deactivate · succeeded` (attempt 2; the failed one is marked
+   `superseded`). The client shows the account *disabled* (entitlements are kept).
+7. **Audit** — Operations and Audit pages show every change, who made it, and the outcome.
+
+## How it works
+
+- **Policy evaluation** (`internal/policy`): a policy matches when it is enabled, the identity
+  is `active`, and every populated condition (department, employment status) equals the
+  identity's attribute (case-insensitive). Matching policies grant roles.
+- **Desired access** (`internal/access`): roles map to entitlements per application;
+  entitlements from several roles on one application are merged into a sorted set. Applications
+  with no matching role should have no active account.
+- **Provisioning** (`internal/provisioning`) is reconciliation against the *live* target state:
+  find the account (stored SCIM id, else `externalId eq "<platform id>"`), diff against desired,
+  then `create`, `update` (PATCH only differing attributes), `deactivate` (`active: false`), or
+  `noop`. Each operation is persisted as pending before the target is called and then marked
+  `succeeded`/`failed`. Re-running is safe; drift in the target is corrected.
+- **Retry** marks the failed operation `superseded` and reconciles again with the *current*
+  identity and policies — it never replays a stale request.
+- **Connector** (`internal/connector`): a protocol-neutral interface; the SCIM implementation
+  (`internal/connector/scimconnector`) is the only code that knows SCIM JSON.
+- **Simulated client** (`internal/simclient`): separate process and database, SCIM Users API,
+  bearer auth, SCIM error responses, demo-only `/admin/fail-next` and `/admin/reset`, and its
+  own HTML page.
+
+More detail, including design decisions and a path to production:
+[docs/architecture.md](docs/architecture.md).
+
+## Supported SCIM subset
+
+| Endpoint | Notes |
+|---|---|
+| `POST /scim/v2/Users` | `201`; `409 uniqueness` on duplicate `userName`/`externalId` |
+| `GET /scim/v2/Users?filter=…` | `ListResponse`; only `externalId eq "…"` and `userName eq "…"`; other filters `400 invalidFilter` |
+| `GET /scim/v2/Users/{id}` | `404` if unknown |
+| `PATCH /scim/v2/Users/{id}` | `PatchOp` `replace` only, on `active`, `entitlements`, `userName`, `name(.givenName/.familyName)`, `emails`, `title`, or path-less |
+
+Attributes used: `schemas`, `id`, `externalId`, `userName`, `name`, `emails`, `title`,
+`active`, `entitlements` (RFC 7643 §4.1.2), `meta`. Errors use the SCIM error schema.
+Not supported: `DELETE`, `/Groups`, `/Bulk`, discovery endpoints (`/Schemas`,
+`/ServiceProviderConfig`, `/ResourceTypes`), sorting, pagination, ETags/`If-Match`, `add`/`remove`
+patch operations, the enterprise extension. This is SCIM-shaped, not certified compliant.
+
+## Platform API
+
+| Method & path | Purpose |
+|---|---|
+| `GET /api/health`, `GET /api/overview` | health; dashboard counts |
+| `GET/POST /api/identities`, `GET/PUT /api/identities/{id}` | identities (PUT replaces editable attributes) |
+| `POST /api/identities/{id}/provision` | reconcile all relevant applications; returns operations |
+| `GET /api/identities/{id}/access` | roles, desired vs live actual state per application |
+| `GET/POST /api/roles` | roles with grants `[{applicationId, entitlement}]` |
+| `GET/POST /api/policies`, `PUT /api/policies/{id}` | policies |
+| `GET/POST /api/applications`, `GET /api/applications/{id}/status` | applications; live connection check |
+| `GET /api/accounts?identityId=` | platform's records of provisioned accounts |
+| `GET /api/operations?identityId=&status=&limit=` | operation log (newest first) |
+| `POST /api/operations/{id}/retry` | retry a failed operation (`409` if not failed) |
+| `GET /api/audit?entityType=&entityId=&limit=` | audit log (newest first) |
+
+Errors are `{"error": "...", "fields": {...}}` with `400`/`404`/`409`/`500`. The audit actor
+comes from the `X-Actor` header (default `demo-user`).
+
+```bash
+curl -s -XPOST localhost:8080/api/identities/idn_alice/provision
+curl -s localhost:8080/api/identities/idn_alice/access
+curl -s -H 'Authorization: Bearer surfspot-demo-token' localhost:8081/scim/v2/Users
+```
+
+## Project layout
+
+```text
+cmd/platform, cmd/simulated-client   entry points (graceful shutdown, env config)
+internal/identity                    identities: validation, service, audit events
+internal/policy, internal/access     roles, policy evaluator, applications, desired access
+internal/provisioning                reconciliation, operation log, retry, access view
+internal/connector[/scimconnector]   connector interface + SCIM HTTP implementation
+internal/scim                        SCIM wire types shared by connector and simulated client
+internal/simclient                   simulated target application
+internal/storage/sqlite              SQLite open/migrate, platform store, seed
+internal/httpapi                     platform JSON API + SPA serving
+internal/testenv                     integration-test wiring
+migrations/{platform,client}         versioned SQL, embedded
+web/                                 Angular 22 dashboard (build embedded by web/embed.go)
+```
+
+Technology: Go standard library (`net/http` routing, `log/slog`, `database/sql`, `embed`),
+`modernc.org/sqlite` (pure Go, so no cgo and the race detector works), Angular 22 with standalone
+components, signals and `httpResource`.
+
+## Limitations
+
+Deliberate simplifications for the 1–2 day timebox:
+
+- **No authentication or authorisation** on the platform API or the client's `/admin/*`
+  endpoints; actor names are self-declared. Local demo only.
+- **SCIM subset only** (above); one account per identity per application; no groups.
+- **Synchronous provisioning** inside the HTTP request, serialised by an in-process mutex;
+  no background worker, automatic retry or backoff (manual retry only).
+- **Audit log is application-level and append-only by convention**, not tamper-evident, and audit
+  writes are not in the same database transaction as the change they describe.
+- **Reconciliation scope**: only applications where the identity has desired access or an
+  existing platform record are checked; accounts created directly in the target for identities
+  the platform never linked are not discovered (no full account aggregation).
+- **Deactivation keeps entitlements** in the target (documented choice); no deletion.
+- **No pagination** on list endpoints (operations/audit return the newest 200 by default,
+  `limit` up to 500).
+- **Limited CRUD**: no deleting identities, roles, policies or applications; roles and
+  applications cannot be edited after creation; the UI edits identities and toggles policies,
+  other changes are API-only.
+- **Single process, SQLite**: no multi-tenancy, HA or horizontal scaling (see
+  [docs/architecture.md](docs/architecture.md) for how this would change).

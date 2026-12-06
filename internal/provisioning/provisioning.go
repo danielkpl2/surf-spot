@@ -217,6 +217,20 @@ func (s *Service) Access(ctx context.Context, identityID string) (AccessView, er
 	return view, nil
 }
 
+// CheckConnection verifies the application's target is reachable and accepts
+// our credentials, using a lookup that is expected to find nothing.
+func (s *Service) CheckConnection(ctx context.Context, app access.Application) error {
+	conn, err := s.connectFn(app)
+	if err != nil {
+		return err
+	}
+	_, err = conn.FindUserByExternalID(ctx, "surfspot-connection-check")
+	if errors.Is(err, connector.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
 type state struct {
 	ident   identity.Identity
 	roles   []string
