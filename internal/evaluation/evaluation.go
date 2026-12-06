@@ -40,21 +40,24 @@ type PendingChange struct {
 }
 
 type IdentityEvaluation struct {
-	IdentityID string          `json:"identityId"`
-	Name       string          `json:"name"`
-	Roles      []string        `json:"roles"`
-	Pending    []PendingChange `json:"pending"`
+	IdentityID string             `json:"identityId"`
+	Name       string             `json:"name"`
+	Roles      []string           `json:"roles"`
+	Pending    []PendingChange    `json:"pending"`
+	Violations []access.Violation `json:"violations"`
 }
 
 type BatchResult struct {
 	Identities int `json:"identities"`
 	InSync     int `json:"inSync"`
-	// NeedsChange lists identities whose desired access differs from records.
+	Violations int `json:"violations"` // identities whose desired access breaks SoD rules
+	// NeedsChange lists identities whose desired access differs from records
+	// or violates separation-of-duties rules.
 	NeedsChange []IdentityEvaluation `json:"needsChange"`
 }
 
 // Batch evaluates every identity and compares desired access with records.
-func Batch(idents []identity.Identity, policies []policy.Policy, grants []access.Grant, records []Record) BatchResult {
+func Batch(idents []identity.Identity, policies []policy.Policy, grants []access.Grant, rules []access.SoDRule, records []Record) BatchResult {
 	byIdentity := map[string]map[string]Record{}
 	for _, r := range records {
 		if byIdentity[r.IdentityID] == nil {
@@ -67,12 +70,16 @@ func Batch(idents []identity.Identity, policies []policy.Policy, grants []access
 	for _, id := range idents {
 		roles, desired := engine.Calculate(id)
 		pending := pendingChanges(desired, byIdentity[id.ID])
-		if len(pending) == 0 {
+		violations := access.CheckSoD(desired, rules)
+		if len(violations) > 0 {
+			res.Violations++
+		}
+		if len(pending) == 0 && len(violations) == 0 {
 			res.InSync++
 			continue
 		}
 		res.NeedsChange = append(res.NeedsChange, IdentityEvaluation{
-			IdentityID: id.ID, Name: fullName(id), Roles: roles, Pending: pending,
+			IdentityID: id.ID, Name: fullName(id), Roles: roles, Pending: nonNilPending(pending), Violations: nonNilViolations(violations),
 		})
 	}
 	return res
@@ -116,6 +123,8 @@ type Impact struct {
 	RolesBefore []string       `json:"rolesBefore"`
 	RolesAfter  []string       `json:"rolesAfter"`
 	Changes     []AccessChange `json:"changes"`
+	// NewViolations are SoD violations the change would introduce.
+	NewViolations []access.Violation `json:"newViolations"`
 }
 
 type Simulation struct {
@@ -123,11 +132,13 @@ type Simulation struct {
 	Affected   []Impact `json:"affected"`
 	Gains      int      `json:"gains"`  // entitlements gained, summed over identities
 	Losses     int      `json:"losses"` // entitlements lost, summed over identities
+	// NewViolations counts identities who would newly break an SoD rule.
+	NewViolations int `json:"newViolations"`
 }
 
 // Simulate compares desired access under the current policies with desired
 // access under proposed (the full policy set after the change).
-func Simulate(idents []identity.Identity, current, proposed []policy.Policy, grants []access.Grant) Simulation {
+func Simulate(idents []identity.Identity, current, proposed []policy.Policy, grants []access.Grant, rules []access.SoDRule) Simulation {
 	sim := Simulation{Identities: len(idents), Affected: []Impact{}}
 	currentEngine, proposedEngine := access.NewEngine(current, grants), access.NewEngine(proposed, grants)
 	for _, id := range idents {
@@ -137,12 +148,17 @@ func Simulate(idents []identity.Identity, current, proposed []policy.Policy, gra
 		if len(changes) == 0 && slices.Equal(rolesBefore, rolesAfter) {
 			continue
 		}
+		newViolations := newViolations(access.CheckSoD(before, rules), access.CheckSoD(after, rules))
+		if len(newViolations) > 0 {
+			sim.NewViolations++
+		}
 		for _, c := range changes {
 			sim.Gains += len(c.Gained)
 			sim.Losses += len(c.Lost)
 		}
 		sim.Affected = append(sim.Affected, Impact{
 			IdentityID: id.ID, Name: fullName(id), RolesBefore: rolesBefore, RolesAfter: rolesAfter, Changes: changes,
+			NewViolations: newViolations,
 		})
 	}
 	return sim
@@ -207,6 +223,30 @@ func minus(a, b []string) []string {
 
 func sameSet(a, b []string) bool {
 	return len(minus(a, b)) == 0 && len(minus(b, a)) == 0
+}
+
+func newViolations(before, after []access.Violation) []access.Violation {
+	out := []access.Violation{}
+	for _, v := range after {
+		if !slices.ContainsFunc(before, func(b access.Violation) bool { return b.RuleID == v.RuleID }) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func nonNilPending(p []PendingChange) []PendingChange {
+	if p == nil {
+		return []PendingChange{}
+	}
+	return p
+}
+
+func nonNilViolations(v []access.Violation) []access.Violation {
+	if v == nil {
+		return []access.Violation{}
+	}
+	return v
 }
 
 func nonNil(s []string) []string {

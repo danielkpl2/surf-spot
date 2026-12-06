@@ -271,3 +271,21 @@ func TestCreateIdentityRoleAndPolicy(t *testing.T) {
 		t.Fatalf("provision bob: %+v", res)
 	}
 }
+
+func TestSoDRulesAPI(t *testing.T) {
+	srv, _ := newAPI(t)
+	var rules []struct {
+		ID string `json:"id"`
+	}
+	if do(t, srv, "GET", "/api/sod-rules", nil, &rules); len(rules) != 1 || rules[0].ID != sqlite.SeedSoDRuleID {
+		t.Fatalf("seeded rules: %+v", rules)
+	}
+	rule := map[string]string{"name": "No self-approval", "applicationId": sqlite.SeedAppID, "entitlementA": "requester", "entitlementB": "approver"}
+	if st := do(t, srv, "POST", "/api/sod-rules", rule, nil); st != 201 {
+		t.Fatalf("create: %d", st)
+	}
+	rule["name"], rule["entitlementB"] = "Bad", "requester"
+	if st := do(t, srv, "POST", "/api/sod-rules", rule, nil); st != 400 {
+		t.Fatalf("same entitlements: %d, want 400", st)
+	}
+}

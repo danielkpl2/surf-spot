@@ -91,7 +91,7 @@ func BenchmarkBatch10k(b *testing.B) {
 	f := newFixture(10_000)
 	b.ReportAllocs()
 	for b.Loop() {
-		Batch(f.idents, f.policies, f.grants, f.records)
+		Batch(f.idents, f.policies, f.grants, nil, f.records)
 	}
 }
 
@@ -100,13 +100,13 @@ func BenchmarkSimulate10k(b *testing.B) {
 	proposed := WithPolicy(f.policies, policy.Policy{ID: "p01a", Enabled: false, Department: "Dept01", RoleID: "role01"})
 	b.ReportAllocs()
 	for b.Loop() {
-		Simulate(f.idents, f.policies, proposed, f.grants)
+		Simulate(f.idents, f.policies, proposed, f.grants, nil)
 	}
 }
 
 func TestFixtureIsRealistic(t *testing.T) {
 	f := newFixture(1000)
-	res := Batch(f.idents, f.policies, f.grants, f.records)
+	res := Batch(f.idents, f.policies, f.grants, nil, f.records)
 	if res.InSync == res.Identities || len(res.NeedsChange) == 0 {
 		t.Fatalf("fixture produces no work: %+v", res.InSync)
 	}

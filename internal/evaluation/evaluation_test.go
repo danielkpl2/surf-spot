@@ -37,7 +37,7 @@ func TestBatchComparesDesiredWithRecords(t *testing.T) {
 		{IdentityID: "left", ApplicationID: "portal", Active: true, Entitlements: []string{"developer"}},
 		{IdentityID: "gone", ApplicationID: "portal", Active: false, Entitlements: []string{"developer"}},
 	}
-	res := Batch(idents, []policy.Policy{engPolicy, finPolicy}, grants, records)
+	res := Batch(idents, []policy.Policy{engPolicy, finPolicy}, grants, nil, records)
 
 	if res.Identities != 5 || res.InSync != 2 {
 		t.Fatalf("identities=%d inSync=%d", res.Identities, res.InSync)
@@ -65,7 +65,7 @@ func TestSimulateDisablingPolicy(t *testing.T) {
 	disabled := engPolicy
 	disabled.Enabled = false
 
-	sim := Simulate(idents, current, WithPolicy(current, disabled), grants)
+	sim := Simulate(idents, current, WithPolicy(current, disabled), grants, nil)
 
 	if len(sim.Affected) != 1 || sim.Affected[0].IdentityID != "alice" || sim.Losses != 1 || sim.Gains != 0 {
 		t.Fatalf("simulation = %+v", sim)
@@ -81,7 +81,7 @@ func TestSimulateNewPolicyMergesWithExistingAccess(t *testing.T) {
 	current := []policy.Policy{engPolicy}
 	extra := policy.Policy{Enabled: true, Department: "Engineering", RoleID: "fin"}
 
-	sim := Simulate(idents, current, WithPolicy(current, extra), grants)
+	sim := Simulate(idents, current, WithPolicy(current, extra), grants, nil)
 
 	want := []AccessChange{{ApplicationID: "portal", Gained: []string{"finance"}, Lost: []string{}}}
 	if len(sim.Affected) != 1 || !reflect.DeepEqual(sim.Affected[0].Changes, want) {
@@ -95,7 +95,23 @@ func TestSimulateNewPolicyMergesWithExistingAccess(t *testing.T) {
 func TestSimulateNoChange(t *testing.T) {
 	idents := []identity.Identity{person("alice", "Engineering", identity.StatusActive)}
 	current := []policy.Policy{engPolicy}
-	if sim := Simulate(idents, current, WithPolicy(current, engPolicy), grants); len(sim.Affected) != 0 {
+	if sim := Simulate(idents, current, WithPolicy(current, engPolicy), grants, nil); len(sim.Affected) != 0 {
 		t.Fatalf("expected no impact, got %+v", sim)
+	}
+}
+
+func TestSimulationAndBatchReportSoDViolations(t *testing.T) {
+	idents := []identity.Identity{person("alice", "Engineering", identity.StatusActive)}
+	rules := []access.SoDRule{{ID: "r1", Name: "dev vs fin", ApplicationID: "portal", EntitlementA: "developer", EntitlementB: "finance"}}
+	current := []policy.Policy{engPolicy}
+	proposed := WithPolicy(current, policy.Policy{Enabled: true, Department: "Engineering", RoleID: "fin"})
+
+	sim := Simulate(idents, current, proposed, grants, rules)
+	if sim.NewViolations != 1 || len(sim.Affected[0].NewViolations) != 1 || sim.Affected[0].NewViolations[0].RuleID != "r1" {
+		t.Fatalf("simulation = %+v", sim)
+	}
+	res := Batch(idents, proposed, grants, rules, nil)
+	if res.Violations != 1 || len(res.NeedsChange[0].Violations) != 1 {
+		t.Fatalf("batch = %+v", res)
 	}
 }

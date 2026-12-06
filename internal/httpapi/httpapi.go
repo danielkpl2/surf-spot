@@ -54,6 +54,8 @@ func (a *API) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/policies/{id}", a.updatePolicy)
 	mux.HandleFunc("POST /api/policies/simulate", a.simulatePolicy)
 	mux.HandleFunc("GET /api/evaluation", a.evaluateAll)
+	mux.HandleFunc("GET /api/sod-rules", a.listSoDRules)
+	mux.HandleFunc("POST /api/sod-rules", a.createSoDRule)
 	mux.HandleFunc("POST /api/provision", a.provisionAll)
 	mux.HandleFunc("GET /api/applications", a.listApplications)
 	mux.HandleFunc("POST /api/applications", a.createApplication)
@@ -243,7 +245,7 @@ func (a *API) simulatePolicy(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	sim := evaluation.Simulate(data.identities, data.policies, evaluation.WithPolicy(data.policies, p), data.grants)
+	sim := evaluation.Simulate(data.identities, data.policies, evaluation.WithPolicy(data.policies, p), data.grants, data.rules)
 	writeJSON(w, http.StatusOK, map[string]any{"policy": p, "simulation": sim})
 }
 
@@ -254,10 +256,32 @@ func (a *API) evaluateAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	start := time.Now()
-	res := evaluation.Batch(in.identities, in.policies, in.grants, in.records)
+	res := evaluation.Batch(in.identities, in.policies, in.grants, in.rules, in.records)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"evaluation": res, "evaluatedAt": start.UTC(), "durationMicros": time.Since(start).Microseconds(),
 	})
+}
+
+func (a *API) listSoDRules(w http.ResponseWriter, r *http.Request) {
+	respond(a, w, http.StatusOK)(a.store.ListSoDRules(r.Context()))
+}
+
+func (a *API) createSoDRule(w http.ResponseWriter, r *http.Request) {
+	var in access.SoDRule
+	if !a.decode(w, r, &in) {
+		return
+	}
+	in.ID = ""
+	in.Name, in.EntitlementA, in.EntitlementB = strings.TrimSpace(in.Name), strings.TrimSpace(in.EntitlementA), strings.TrimSpace(in.EntitlementB)
+	if err := in.Validate(); err != nil {
+		a.fail(w, err)
+		return
+	}
+	created, err := a.store.CreateSoDRule(r.Context(), in)
+	if err == nil {
+		err = a.audit(r, "sod_rule.created", "sod_rule", created.ID, created)
+	}
+	respond(a, w, http.StatusCreated)(created, err)
 }
 
 func (a *API) provisionAll(w http.ResponseWriter, r *http.Request) {
@@ -268,6 +292,7 @@ type evaluationInputs struct {
 	identities []identity.Identity
 	policies   []policy.Policy
 	grants     []access.Grant
+	rules      []access.SoDRule
 	records    []evaluation.Record
 }
 
@@ -282,6 +307,9 @@ func (a *API) loadEvaluationInputs(r *http.Request) (evaluationInputs, error) {
 		return in, err
 	}
 	if in.grants, err = a.store.ListGrants(ctx); err != nil {
+		return in, err
+	}
+	if in.rules, err = a.store.ListSoDRules(ctx); err != nil {
 		return in, err
 	}
 	accounts, err := a.store.ListAccounts(ctx, "")
