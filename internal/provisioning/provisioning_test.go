@@ -25,10 +25,17 @@ func provision(t *testing.T, env *testenv.Env) provisioning.Operation {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Operations) != 1 {
-		t.Fatalf("got %d operations, want 1: %+v", len(res.Operations), res.Operations)
+	// Provisioning Alice also reconciles the agent she owns; return Alice's own operation.
+	var own []provisioning.Operation
+	for _, op := range res.Operations {
+		if op.IdentityID == alice {
+			own = append(own, op)
+		}
 	}
-	return res.Operations[0]
+	if len(own) != 1 {
+		t.Fatalf("got %d operations for alice, want 1: %+v", len(own), res.Operations)
+	}
+	return own[0]
 }
 
 func target(t *testing.T, env *testenv.Env) connector.Account {
@@ -270,5 +277,63 @@ func TestSoDViolationBlocksProvisioning(t *testing.T) {
 	events, _ := env.Store.ListAudit(ctx, auditQuery(alice))
 	if !hasAction(events, "provisioning.blocked") {
 		t.Fatal("blocked operation not audited")
+	}
+}
+
+func TestAgentAccessFollowsOwner(t *testing.T) {
+	env := testenv.New(t)
+	agent := sqlite.SeedAgentID
+	provision(t, env) // cascades to Alice's agent
+
+	acct, err := env.SCIM.FindUserByExternalID(ctx, agent)
+	if err != nil || !acct.Active || !slices.Equal(acct.Entitlements, []string{"read-only"}) {
+		t.Fatalf("agent account = %+v, %v (agents only match the agent policy)", acct, err)
+	}
+
+	// Terminating the owner removes the agent's access in the same run.
+	update(t, env, func(in *identity.Input) { in.EmploymentStatus = identity.StatusTerminated })
+	res, err := env.Provisioning.Provision(ctx, "test", alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var agentOp *provisioning.Operation
+	for i := range res.Operations {
+		if res.Operations[i].IdentityID == agent {
+			agentOp = &res.Operations[i]
+		}
+	}
+	if agentOp == nil {
+		t.Fatalf("owner provisioning did not cascade: %+v", res.Operations)
+	}
+	assertOp(t, *agentOp, provisioning.OpDeactivate, provisioning.StatusSucceeded)
+	if acct, _ := env.SCIM.FindUserByExternalID(ctx, agent); acct.Active {
+		t.Fatal("agent still active after owner termination")
+	}
+	if a, _ := env.Identities.Get(ctx, agent); a.EmploymentStatus != identity.StatusActive {
+		t.Fatal("agent's own status should be unchanged; only its effective access changes")
+	}
+}
+
+func TestNonHumanIdentityValidation(t *testing.T) {
+	env := testenv.New(t)
+	base := identity.Input{GivenName: "Bot", FamilyName: "One", Email: "bot@agents.example.test", Kind: identity.KindAgent}
+	cases := map[string]string{"": "ownerId", "idn_missing": "ownerId", sqlite.SeedAgentID: "ownerId"}
+	for owner, field := range cases {
+		in := base
+		in.OwnerID = owner
+		_, err := env.Identities.Create(ctx, "test", in)
+		var v apperr.Validation
+		if !errors.As(err, &v) || v[field] == "" {
+			t.Fatalf("owner %q: err = %v, want validation on %s", owner, err, field)
+		}
+	}
+	in := base
+	in.OwnerID = alice
+	if _, err := env.Identities.Create(ctx, "test", in); err != nil {
+		t.Fatalf("valid agent rejected: %v", err)
+	}
+	human := identity.Input{GivenName: "H", FamilyName: "U", Email: "h@example.test", OwnerID: alice}
+	if _, err := env.Identities.Create(ctx, "test", human); err == nil {
+		t.Fatal("human with owner accepted")
 	}
 }

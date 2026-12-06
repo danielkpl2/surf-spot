@@ -161,13 +161,14 @@ type policyInput struct {
 	Enabled          *bool           `json:"enabled"`
 	Department       string          `json:"department"`
 	EmploymentStatus identity.Status `json:"employmentStatus"`
+	Kind             identity.Kind   `json:"kind"`
 	RoleID           string          `json:"roleId"`
 }
 
 func (in policyInput) policy(id string) policy.Policy {
 	return policy.Policy{
 		ID: id, Name: strings.TrimSpace(in.Name), Enabled: in.Enabled == nil || *in.Enabled,
-		Department: strings.TrimSpace(in.Department), EmploymentStatus: in.EmploymentStatus, RoleID: in.RoleID,
+		Department: strings.TrimSpace(in.Department), EmploymentStatus: in.EmploymentStatus, Kind: in.Kind, RoleID: in.RoleID,
 	}
 }
 

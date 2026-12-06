@@ -67,8 +67,9 @@ func Batch(idents []identity.Identity, policies []policy.Policy, grants []access
 	}
 	res := BatchResult{Identities: len(idents), NeedsChange: []IdentityEvaluation{}}
 	engine := access.NewEngine(policies, grants)
+	owners := ownerIndex(idents)
 	for _, id := range idents {
-		roles, desired := engine.Calculate(id)
+		roles, desired := engine.Calculate(identity.Effective(id, owners[id.OwnerID]))
 		pending := pendingChanges(desired, byIdentity[id.ID])
 		violations := access.CheckSoD(desired, rules)
 		if len(violations) > 0 {
@@ -141,9 +142,11 @@ type Simulation struct {
 func Simulate(idents []identity.Identity, current, proposed []policy.Policy, grants []access.Grant, rules []access.SoDRule) Simulation {
 	sim := Simulation{Identities: len(idents), Affected: []Impact{}}
 	currentEngine, proposedEngine := access.NewEngine(current, grants), access.NewEngine(proposed, grants)
+	owners := ownerIndex(idents)
 	for _, id := range idents {
-		rolesBefore, before := currentEngine.Calculate(id)
-		rolesAfter, after := proposedEngine.Calculate(id)
+		eff := identity.Effective(id, owners[id.OwnerID])
+		rolesBefore, before := currentEngine.Calculate(eff)
+		rolesAfter, after := proposedEngine.Calculate(eff)
 		changes := diff(before, after)
 		if len(changes) == 0 && slices.Equal(rolesBefore, rolesAfter) {
 			continue
@@ -223,6 +226,15 @@ func minus(a, b []string) []string {
 
 func sameSet(a, b []string) bool {
 	return len(minus(a, b)) == 0 && len(minus(b, a)) == 0
+}
+
+// ownerIndex maps identity IDs to identities, for owner lookups.
+func ownerIndex(idents []identity.Identity) map[string]*identity.Identity {
+	m := make(map[string]*identity.Identity, len(idents))
+	for i := range idents {
+		m[idents[i].ID] = &idents[i]
+	}
+	return m
 }
 
 func newViolations(before, after []access.Violation) []access.Violation {

@@ -80,6 +80,7 @@ type OperationQuery struct {
 type Store interface {
 	GetIdentity(ctx context.Context, id string) (identity.Identity, error)
 	ListIdentities(ctx context.Context) ([]identity.Identity, error)
+	ListOwnedIdentities(ctx context.Context, ownerID string) ([]identity.Identity, error)
 	ListPolicies(ctx context.Context) ([]policy.Policy, error)
 	ListGrants(ctx context.Context) ([]access.Grant, error)
 	ListApplications(ctx context.Context) ([]access.Application, error)
@@ -130,7 +131,28 @@ func (s *Service) Provision(ctx context.Context, actor, identityID string) (Resu
 	if err != nil {
 		return Result{}, err
 	}
-	return s.provisionState(ctx, actor, st)
+	res, err := s.provisionState(ctx, actor, st)
+	if err != nil || st.ident.Kind == identity.KindAgent || st.ident.Kind == identity.KindService {
+		return res, err
+	}
+	// Cascade to the non-human identities this person owns: their access
+	// depends on the owner's status.
+	owned, err := s.store.ListOwnedIdentities(ctx, identityID)
+	if err != nil {
+		return res, err
+	}
+	for _, o := range owned {
+		ost, err := s.load(ctx, o.ID)
+		if err != nil {
+			return res, err
+		}
+		ores, err := s.provisionState(ctx, actor, ost)
+		res.Operations = append(res.Operations, ores.Operations...)
+		if err != nil {
+			return res, err
+		}
+	}
+	return res, nil
 }
 
 func (s *Service) provisionState(ctx context.Context, actor string, st *state) (Result, error) {
@@ -174,9 +196,13 @@ func (s *Service) ProvisionAll(ctx context.Context, actor string) (BatchResult, 
 	for _, l := range links {
 		byIdentity[l.IdentityID] = append(byIdentity[l.IdentityID], l)
 	}
+	byID := map[string]*identity.Identity{}
+	for i := range idents {
+		byID[idents[i].ID] = &idents[i]
+	}
 	out := BatchResult{Identities: len(idents), Counts: map[OpType]int{}, Results: []Result{}}
 	for _, ident := range idents {
-		res, err := s.provisionState(ctx, actor, cat.state(ident, byIdentity[ident.ID]))
+		res, err := s.provisionState(ctx, actor, cat.state(ident, byID[ident.OwnerID], byIdentity[ident.ID]))
 		if err != nil {
 			return out, err
 		}
@@ -336,9 +362,11 @@ func (s *Service) loadCatalog(ctx context.Context) (*catalog, error) {
 	return c, nil
 }
 
-func (c *catalog) state(ident identity.Identity, links []Account) *state {
+// state evaluates ident's desired access. A non-human identity is evaluated as
+// inactive unless its owner is active (identity.Effective).
+func (c *catalog) state(ident identity.Identity, owner *identity.Identity, links []Account) *state {
 	st := &state{ident: ident, apps: c.apps, links: map[string]Account{}}
-	st.roles, st.desired = c.engine.Calculate(ident)
+	st.roles, st.desired = c.engine.Calculate(identity.Effective(ident, owner))
 	st.violations = access.CheckSoD(st.desired, c.rules)
 	for _, l := range links {
 		st.links[l.ApplicationID] = l
@@ -359,7 +387,17 @@ func (s *Service) load(ctx context.Context, identityID string) (*state, error) {
 	if err != nil {
 		return nil, err
 	}
-	return cat.state(ident, links), nil
+	var owner *identity.Identity
+	if ident.OwnerID != "" {
+		o, err := s.store.GetIdentity(ctx, ident.OwnerID)
+		if err != nil && !errors.Is(err, apperr.ErrNotFound) {
+			return nil, err
+		}
+		if err == nil {
+			owner = &o
+		}
+	}
+	return cat.state(ident, owner, links), nil
 }
 
 // candidates are enabled applications where the identity has desired access

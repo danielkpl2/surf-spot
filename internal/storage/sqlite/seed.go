@@ -15,6 +15,9 @@ const (
 	SeedPolicyFinance     = "pol_finance"
 	SeedAliceID           = "idn_alice"
 	SeedSoDRuleID         = "sod_developer_finance"
+	SeedRoleAgent         = "role_agent"
+	SeedPolicyAgents      = "pol_agents"
+	SeedAgentID           = "idn_alice_agent"
 )
 
 // Seed inserts the demo data if missing. Existing rows (including edits made
@@ -36,9 +39,9 @@ func (s *Store) Seed(ctx context.Context, clientBaseURL string) error {
 		{`INSERT OR IGNORE INTO roles (id, name, description) VALUES (?, 'finance', 'Finance staff')`, []any{SeedRoleFinance}},
 		{`INSERT OR IGNORE INTO role_entitlements (role_id, application_id, entitlement) VALUES (?, ?, 'developer')`, []any{SeedRoleEngineering, SeedAppID}},
 		{`INSERT OR IGNORE INTO role_entitlements (role_id, application_id, entitlement) VALUES (?, ?, 'finance')`, []any{SeedRoleFinance, SeedAppID}},
-		{`INSERT OR IGNORE INTO policies (id, name, enabled, department, employment_status, role_id, created_at, updated_at) VALUES (?, 'Active Engineering employees', 1, 'Engineering', 'active', ?, ?, ?)`,
+		{`INSERT OR IGNORE INTO policies (id, name, enabled, department, employment_status, kind, role_id, created_at, updated_at) VALUES (?, 'Active Engineering employees', 1, 'Engineering', 'active', 'human', ?, ?, ?)`,
 			[]any{SeedPolicyEngineering, SeedRoleEngineering, now, now}},
-		{`INSERT OR IGNORE INTO policies (id, name, enabled, department, employment_status, role_id, created_at, updated_at) VALUES (?, 'Active Finance employees', 1, 'Finance', 'active', ?, ?, ?)`,
+		{`INSERT OR IGNORE INTO policies (id, name, enabled, department, employment_status, kind, role_id, created_at, updated_at) VALUES (?, 'Active Finance employees', 1, 'Finance', 'active', 'human', ?, ?, ?)`,
 			[]any{SeedPolicyFinance, SeedRoleFinance, now, now}},
 		{`INSERT OR IGNORE INTO sod_rules (id, name, application_id, entitlement_a, entitlement_b, description, created_at)
 			VALUES (?, 'Developers cannot hold finance access', ?, 'developer', 'finance', 'People who change code must not also approve payments.', ?)`,
@@ -46,6 +49,13 @@ func (s *Store) Seed(ctx context.Context, clientBaseURL string) error {
 		{`INSERT OR IGNORE INTO identities (id, user_name, given_name, family_name, email, department, job_title, employment_status, created_at, updated_at)
 			VALUES (?, 'alice@example.test', 'Alice', 'Smith', 'alice@example.test', 'Engineering', 'Software Engineer', 'active', ?, ?)`,
 			[]any{SeedAliceID, now, now}},
+		{`INSERT OR IGNORE INTO roles (id, name, description) VALUES (?, 'ai-agent', 'Read-only access for AI agents')`, []any{SeedRoleAgent}},
+		{`INSERT OR IGNORE INTO role_entitlements (role_id, application_id, entitlement) VALUES (?, ?, 'read-only')`, []any{SeedRoleAgent, SeedAppID}},
+		{`INSERT OR IGNORE INTO policies (id, name, enabled, department, employment_status, kind, role_id, created_at, updated_at) VALUES (?, 'AI agents get read-only access', 1, '', 'active', 'agent', ?, ?, ?)`,
+			[]any{SeedPolicyAgents, SeedRoleAgent, now, now}},
+		{`INSERT OR IGNORE INTO identities (id, user_name, given_name, family_name, email, department, job_title, employment_status, kind, owner_id, created_at, updated_at)
+			VALUES (?, 'alice-agent@agents.example.test', 'Alice''s', 'Coding Agent', 'alice-agent@agents.example.test', 'Engineering', 'AI coding agent', 'active', 'agent', ?, ?, ?)`,
+			[]any{SeedAgentID, SeedAliceID, now, now}},
 	}
 	for _, st := range stmts {
 		if _, err := tx.ExecContext(ctx, st.q, st.args...); err != nil {

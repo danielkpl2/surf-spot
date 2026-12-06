@@ -170,7 +170,7 @@ func TestBatchEvaluationAndProvisionAll(t *testing.T) {
 	}
 	var ev evalResp
 	do(t, srv, "GET", "/api/evaluation", nil, &ev)
-	if ev.Evaluation.Identities != 1 || len(ev.Evaluation.NeedsChange) != 1 || ev.Evaluation.NeedsChange[0].Pending[0].Action != "create" {
+	if ev.Evaluation.Identities != 2 || len(ev.Evaluation.NeedsChange) != 2 || ev.Evaluation.NeedsChange[0].Pending[0].Action != "create" {
 		t.Fatalf("before: %+v", ev)
 	}
 
@@ -179,17 +179,17 @@ func TestBatchEvaluationAndProvisionAll(t *testing.T) {
 		Counts     map[string]int `json:"counts"`
 		Failed     int            `json:"failed"`
 	}
-	if st := do(t, srv, "POST", "/api/provision", nil, &batch); st != 200 || batch.Counts["create"] != 1 || batch.Failed != 0 {
+	if st := do(t, srv, "POST", "/api/provision", nil, &batch); st != 200 || batch.Counts["create"] != 2 || batch.Failed != 0 {
 		t.Fatalf("provision all: %d %+v", st, batch)
 	}
 	ev = evalResp{}
 	do(t, srv, "GET", "/api/evaluation", nil, &ev)
-	if ev.Evaluation.InSync != 1 || len(ev.Evaluation.NeedsChange) != 0 {
+	if ev.Evaluation.InSync != 2 || len(ev.Evaluation.NeedsChange) != 0 {
 		t.Fatalf("after: %+v", ev)
 	}
 	batch.Counts = nil
 	do(t, srv, "POST", "/api/provision", nil, &batch)
-	if batch.Counts["noop"] != 1 || batch.Counts["create"] != 0 {
+	if batch.Counts["noop"] != 2 || batch.Counts["create"] != 0 {
 		t.Fatalf("second run: %+v", batch)
 	}
 }

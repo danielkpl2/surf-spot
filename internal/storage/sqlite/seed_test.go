@@ -41,10 +41,10 @@ func TestSeedIsIdempotentAndKeepsEdits(t *testing.T) {
 	pols, _ := store.ListPolicies(ctx)
 	apps, _ := store.ListApplications(ctx)
 	grants, _ := store.ListGrants(ctx)
-	if len(ids) != 1 || len(pols) != 2 || len(apps) != 1 || len(grants) != 2 {
+	if len(ids) != 2 || len(pols) != 3 || len(apps) != 1 || len(grants) != 3 {
 		t.Fatalf("counts after reseed: ids=%d policies=%d apps=%d grants=%d", len(ids), len(pols), len(apps), len(grants))
 	}
-	if ids[0].Department != "Finance" {
-		t.Fatalf("seed overwrote edit: %+v", ids[0])
+	if a, _ := store.GetIdentity(ctx, sqlite.SeedAliceID); a.Department != "Finance" {
+		t.Fatalf("seed overwrote edit: %+v", a)
 	}
 }
