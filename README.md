@@ -57,10 +57,10 @@ Full version with talking points and a curl-only variant: [docs/demo.md](docs/de
 7. **Audit** — Operations and Audit pages show every change, who made it, and the outcome.
 8. **What-if** — Roles & policies → **Disable…** on a policy previews who loses what; **New
    policy** previews the impact before creating it. Overview → batch evaluation and **Provision all**.
-10. **Agents** — Alice owns "Alice's Coding Agent" (`read-only`). Terminate Alice → Provision →
-   both accounts deactivated; the agent page says access is suspended while its owner is inactive.
 9. **Separation of duties** — New policy "Engineering → finance" → the preview warns Alice would
    hold `developer` + `finance`; Apply, Provision → `blocked`, Company Portal unchanged.
+10. **Agents** — Alice owns "Alice's Coding Agent" (`read-only`). Terminate Alice → Provision →
+   both accounts deactivated; the agent page says access is suspended while its owner is inactive.
 
 ## How it works
 
