@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/http/pprof"
 	"os"
 	"os/signal"
 	"syscall"
@@ -61,8 +62,28 @@ func run(log *slog.Logger) error {
 	api.Routes(mux)
 	mux.Handle("/", httpapi.SPA(web.Assets()))
 
+	if debugAddr := os.Getenv("PLATFORM_DEBUG_ADDR"); debugAddr != "" {
+		go serveDebug(log, debugAddr)
+	}
+
 	srv := &http.Server{Addr: addr, Handler: httpapi.LogRequests(log, mux), ReadHeaderTimeout: 5 * time.Second}
 	return serve(ctx, log, srv, "platform", "db", dbPath)
+}
+
+// serveDebug exposes net/http/pprof on its own listener (e.g.
+// 127.0.0.1:6060), never on the public API port.
+func serveDebug(log *slog.Logger, addr string) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/debug/pprof/", pprof.Index)
+	mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+	log.Info("pprof debug server listening", "addr", addr)
+	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	if err := srv.ListenAndServe(); err != nil {
+		log.Error("debug server stopped", "err", err)
+	}
 }
 
 func serve(ctx context.Context, log *slog.Logger, srv *http.Server, name string, attrs ...any) error {

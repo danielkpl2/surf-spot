@@ -97,6 +97,28 @@ mutex).
   (including the "terminated, then rehired before retry" case), and the full HTTP API.
 - `go test -race ./...`; Angular unit tests with Vitest.
 
+## Performance
+
+Benchmarks: `go test ./internal/evaluation/ -run '^$' -bench . -benchmem` over a synthetic
+directory (10k identities, 50 departments, 100 policies, 60 roles, 180 grants, 10 apps). Apple M2 Pro:
+
+| Benchmark | Before (scan all policies/grants) | After (`access.Engine`) |
+|---|---|---|
+| One identity, desired access | 2.5 µs, 9 allocs | 0.43 µs, 9 allocs (5.8×) |
+| Batch evaluation, 10k identities | 36.6 ms | 14.2 ms (2.6×) |
+| Simulation (two catalogs), 10k identities | 62.2 ms | 16.5 ms (3.8×) |
+
+The CPU profile (`-cpuprofile`, `go tool pprof -top`) showed time spent in `policy.Evaluate`
+scanning every policy (`TrimSpace`/`EqualFold`) and in `Calculate` scanning every grant per
+identity. `access.Engine` compiles the catalog once: enabled policies indexed by normalised
+department, grants indexed by role. `Policy.Matches` still makes the final decision, so the index
+can only skip policies that cannot match; `TestEngineMatchesBruteForce` checks equivalence with
+the naive implementation. Remaining cost is mostly per-identity map allocation (≈20 allocs per
+identity in batch), which would be the next target (reuse buffers, slice-based results).
+
+Live profiling: set `PLATFORM_DEBUG_ADDR=127.0.0.1:6060` to serve `net/http/pprof` on a separate
+localhost listener, e.g. `go tool pprof http://127.0.0.1:6060/debug/pprof/profile?seconds=10`.
+
 ## Path to production
 
 What would change to run this as a multi-tenant SaaS service (not built):
