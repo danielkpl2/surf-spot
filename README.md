@@ -57,6 +57,8 @@ Full version with talking points and a curl-only variant: [docs/demo.md](docs/de
 7. **Audit** — Operations and Audit pages show every change, who made it, and the outcome.
 8. **What-if** — Roles & policies → **Disable…** on a policy previews who loses what; **New
    policy** previews the impact before creating it. Overview → batch evaluation and **Provision all**.
+10. **Agents** — Alice owns "Alice's Coding Agent" (`read-only`). Terminate Alice → Provision →
+   both accounts deactivated; the agent page says access is suspended while its owner is inactive.
 9. **Separation of duties** — New policy "Engineering → finance" → the preview warns Alice would
    hold `developer` + `finance`; Apply, Provision → `blocked`, Company Portal unchanged.
 
@@ -74,6 +76,11 @@ Full version with talking points and a curl-only variant: [docs/demo.md](docs/de
   access would break a rule, provisioning for that application is **blocked** (operation status
   `blocked`, audited, target untouched); violations show in the access view, batch evaluation and
   policy impact previews.
+- **Non-human identities**: identities have a `kind` (`human`, `service`, `agent`); service
+  accounts and AI agents must have a human owner and are evaluated as inactive unless the owner is
+  active. Policies can match on kind (seeded: "AI agents get read-only access"; the department
+  policies apply to humans only). Provisioning a person also reconciles the identities they own,
+  so terminating Alice deactivates her coding agent in the same run.
 - **Desired access** (`internal/access`): roles map to entitlements per application;
   entitlements from several roles on one application are merged into a sorted set. Applications
   with no matching role should have no active account.

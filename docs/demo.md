@@ -89,6 +89,17 @@ the retry request; actor and timestamp on each.
   access table shows *blocked (SoD)* and Company Portal still has only `developer`.
 - Disable the new policy (preview shows the violation disappears) and Provision → back in sync.
 
+## 10. Non-human identities (AI agents)
+
+- Identities: "Alice's Coding Agent" is an `agent` owned by Alice. Policies: department policies
+  apply to `human` only; "AI agents get read-only access" applies to `agent`.
+- Provision Alice → two creates: Alice (`developer`) and her agent (`read-only`).
+- Terminate Alice → Provision → both deactivated. Open the agent: still `active` itself, but its
+  owner is terminated, so its access is suspended. Accountability flows from the human owner.
+
+Note: with the agent seeded, step 5's "Fail next write" fails Alice's deactivation; the agent's
+deactivation (the next write) succeeds. Retry then fixes Alice.
+
 ## Optional extras
 
 - **Drift**: `curl -s -XPATCH -H 'Authorization: Bearer surfspot-demo-token' -H 'Content-Type: application/scim+json' localhost:8081/scim/v2/Users/<id> -d '{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"active","value":true}]}'`

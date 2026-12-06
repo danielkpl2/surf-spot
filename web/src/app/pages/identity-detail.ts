@@ -99,7 +99,10 @@ import { IdentityForm } from './identity-form';
         <div class="card notice">
           <strong>Last provisioning run:</strong>
           @for (op of run.operations; track op.id) {
-            <span class="badge" [class]="op.status">{{ op.operation }} · {{ op.status }}</span>
+            <span class="badge" [class]="op.status"
+              >{{ op.identityId === id() ? '' : ownedName(op.identityId) + ': '
+              }}{{ op.operation }} · {{ op.status }}</span
+            >
             @if (op.errorMessage) {
               <span class="error small">{{ op.errorMessage }}</span>
             }
@@ -312,6 +315,11 @@ export class IdentityDetailPage {
   private readonly roleNamesById = computed(
     () => new Map((this.roles.hasValue() ? this.roles.value() : []).map((r) => [r.id, r.name])),
   );
+
+  protected ownedName(id: string): string {
+    const o = this.owned().find((x) => x.id === id);
+    return o ? `${o.givenName} ${o.familyName}` : id;
+  }
 
   protected roleName(id: string): string {
     return this.roleNamesById().get(id) ?? id;
