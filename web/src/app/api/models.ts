@@ -1,6 +1,7 @@
 // Types mirroring the platform JSON API (internal/httpapi).
 
 export type EmploymentStatus = 'active' | 'inactive' | 'terminated';
+export type IdentityKind = 'human' | 'service' | 'agent';
 
 export interface Identity {
   id: string;
@@ -12,14 +13,16 @@ export interface Identity {
   department: string;
   jobTitle: string;
   employmentStatus: EmploymentStatus;
+  kind: IdentityKind;
+  ownerId?: string;
   createdAt: string;
   updatedAt: string;
 }
 
 export type IdentityInput = Pick<
   Identity,
-  'givenName' | 'familyName' | 'email' | 'department' | 'jobTitle' | 'employmentStatus'
-> & { userName?: string; externalId?: string };
+  'givenName' | 'familyName' | 'email' | 'department' | 'jobTitle' | 'employmentStatus' | 'kind'
+> & { userName?: string; externalId?: string; ownerId?: string };
 
 export interface Application {
   id: string;
@@ -56,6 +59,7 @@ export interface Policy {
   enabled: boolean;
   department: string;
   employmentStatus: EmploymentStatus | '';
+  kind: IdentityKind | '';
   roleId: string;
   createdAt: string;
   updatedAt: string;
@@ -225,7 +229,7 @@ export interface Simulation {
 
 export type PolicyInput = Pick<
   Policy,
-  'name' | 'enabled' | 'department' | 'employmentStatus' | 'roleId'
+  'name' | 'enabled' | 'department' | 'employmentStatus' | 'kind' | 'roleId'
 > & {
   id?: string;
 };

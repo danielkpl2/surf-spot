@@ -1,7 +1,8 @@
-import { Component, OnInit, inject, input, output, signal } from '@angular/core';
+import { httpResource } from '@angular/common/http';
+import { Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Api, describeError } from '../api/api';
-import { EmploymentStatus, Identity } from '../api/models';
+import { EmploymentStatus, Identity, IdentityKind } from '../api/models';
 
 /** Create or edit an identity. Server-side validation errors are shown per field. */
 @Component({
@@ -24,6 +25,25 @@ import { EmploymentStatus, Identity } from '../api/models';
             }
           </select>
         </label>
+        <label>
+          Kind
+          <select formControlName="kind">
+            @for (k of kinds; track k) {
+              <option [value]="k">{{ k }}</option>
+            }
+          </select>
+        </label>
+        @if (form.controls.kind.value !== 'human') {
+          <label>
+            Owner (accountable human)
+            <select formControlName="ownerId">
+              <option value="">choose…</option>
+              @for (h of owners(); track h.id) {
+                <option [value]="h.id">{{ h.givenName }} {{ h.familyName }}</option>
+              }
+            </select>
+          </label>
+        }
       </div>
       <datalist id="departments">
         <option value="Engineering"></option>
@@ -51,6 +71,13 @@ export class IdentityForm implements OnInit {
 
   private readonly api = inject(Api);
   protected readonly statuses: EmploymentStatus[] = ['active', 'inactive', 'terminated'];
+  protected readonly kinds: IdentityKind[] = ['human', 'agent', 'service'];
+  private readonly identities = httpResource<Identity[]>(() => '/api/identities');
+  protected readonly owners = computed(() =>
+    (this.identities.hasValue() ? this.identities.value() : []).filter(
+      (i) => i.kind === 'human' && i.id !== this.identity()?.id,
+    ),
+  );
   protected readonly saving = signal(false);
   protected readonly error = signal('');
   protected readonly fieldErrors = signal<[string, string][]>([]);
@@ -62,6 +89,8 @@ export class IdentityForm implements OnInit {
     department: [''],
     jobTitle: [''],
     employmentStatus: ['active' as EmploymentStatus],
+    kind: ['human' as IdentityKind],
+    ownerId: [''],
   });
 
   ngOnInit(): void {
@@ -74,6 +103,8 @@ export class IdentityForm implements OnInit {
         department: id.department,
         jobTitle: id.jobTitle,
         employmentStatus: id.employmentStatus,
+        kind: id.kind,
+        ownerId: id.ownerId ?? '',
       });
     }
   }
@@ -83,7 +114,8 @@ export class IdentityForm implements OnInit {
     this.error.set('');
     this.fieldErrors.set([]);
     const current = this.identity();
-    const value = this.form.getRawValue();
+    const raw = this.form.getRawValue();
+    const value = { ...raw, ownerId: raw.kind === 'human' ? '' : raw.ownerId };
     try {
       const result = current
         ? await this.api.updateIdentity(current.id, {

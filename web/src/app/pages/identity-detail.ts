@@ -27,6 +27,9 @@ import { IdentityForm } from './identity-form';
         <h1>
           {{ i.givenName }} {{ i.familyName }}
           <span class="badge" [class]="i.employmentStatus">{{ i.employmentStatus }}</span>
+          @if (i.kind !== 'human') {
+            <span class="badge" [class]="'kind-' + i.kind">{{ i.kind }}</span>
+          }
         </h1>
         <div class="actions">
           <button class="primary" (click)="provision()" [disabled]="busy()">
@@ -60,6 +63,29 @@ import { IdentityForm } from './identity-form';
           <dd>{{ i.department || '—' }}</dd>
           <dt>Job title</dt>
           <dd>{{ i.jobTitle || '—' }}</dd>
+          @if (i.ownerId) {
+            <dt>Owner</dt>
+            <dd>
+              @if (owner.hasValue()) {
+                @let o = owner.value();
+                <a [routerLink]="['/identities', o.id]">{{ o.givenName }} {{ o.familyName }}</a>
+                <span class="badge" [class]="o.employmentStatus">{{ o.employmentStatus }}</span>
+                @if (o.employmentStatus !== 'active') {
+                  <span class="error small">— access suspended while the owner is not active</span>
+                }
+              }
+            </dd>
+          }
+          @if (owned().length) {
+            <dt>Owns</dt>
+            <dd>
+              @for (o of owned(); track o.id) {
+                <a [routerLink]="['/identities', o.id]">{{ o.givenName }} {{ o.familyName }}</a>
+                <span class="badge" [class]="'kind-' + o.kind">{{ o.kind }}</span>
+                <span class="small muted">(provisioned together with this person)</span>
+              }
+            </dd>
+          }
           <dt>Platform ID</dt>
           <dd>
             <code>{{ i.id }}</code> <span class="muted">(sent as SCIM externalId)</span>
@@ -272,6 +298,16 @@ export class IdentityDetailPage {
   protected readonly audit = httpResource<AuditEvent[]>(
     () => `/api/audit?entityType=identity&entityId=${encodeURIComponent(this.id())}&limit=50`,
   );
+  protected readonly owner = httpResource<Identity>(() => {
+    const ownerId = this.identity.hasValue() ? this.identity.value().ownerId : undefined;
+    return ownerId ? `/api/identities/${encodeURIComponent(ownerId)}` : undefined;
+  });
+  private readonly allIdentities = httpResource<Identity[]>(() => '/api/identities');
+  protected readonly owned = computed(() =>
+    (this.allIdentities.hasValue() ? this.allIdentities.value() : []).filter(
+      (x) => x.ownerId === this.id(),
+    ),
+  );
   private readonly roles = httpResource<Role[]>(() => '/api/roles', { defaultValue: [] });
   private readonly roleNamesById = computed(
     () => new Map((this.roles.hasValue() ? this.roles.value() : []).map((r) => [r.id, r.name])),
@@ -328,6 +364,8 @@ export class IdentityDetailPage {
 
   private reload(): void {
     this.identity.reload();
+    this.owner.reload();
+    this.allIdentities.reload();
     this.access.reload();
     this.operations.reload();
     this.audit.reload();

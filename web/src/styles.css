@@ -327,3 +327,16 @@ ul.plain li {
   border-color: #8250df;
   background: #fbefff;
 }
+
+.badge.kind-agent {
+  background: #ddf4ff;
+  color: #0550ae;
+}
+.badge.kind-service {
+  background: #eef1f4;
+  color: var(--ink);
+}
+.badge.kind-human {
+  background: transparent;
+  color: var(--muted);
+}

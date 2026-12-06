@@ -62,8 +62,8 @@ export class Api {
 }
 
 function policyBody(p: PolicyInput): Omit<PolicyInput, 'id'> {
-  const { name, enabled, department, employmentStatus, roleId } = p;
-  return { name, enabled, department, employmentStatus, roleId };
+  const { name, enabled, department, employmentStatus, kind, roleId } = p;
+  return { name, enabled, department, employmentStatus, kind, roleId };
 }
 
 const enc = encodeURIComponent;

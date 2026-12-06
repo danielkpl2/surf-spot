@@ -27,6 +27,7 @@ import { IdentityForm } from './identity-form';
             <th>Email</th>
             <th>Department</th>
             <th>Job title</th>
+            <th>Kind</th>
             <th>Status</th>
           </tr>
         </thead>
@@ -40,12 +41,18 @@ import { IdentityForm } from './identity-form';
               <td>{{ i.department }}</td>
               <td>{{ i.jobTitle }}</td>
               <td>
+                <span class="badge" [class]="'kind-' + i.kind">{{ i.kind }}</span>
+                @if (i.ownerId) {
+                  <span class="small muted">owned by {{ name(i.ownerId) }}</span>
+                }
+              </td>
+              <td>
                 <span class="badge" [class]="i.employmentStatus">{{ i.employmentStatus }}</span>
               </td>
             </tr>
           } @empty {
             <tr>
-              <td colspan="5">No identities.</td>
+              <td colspan="6">No identities.</td>
             </tr>
           }
         </tbody>
@@ -59,6 +66,12 @@ export class IdentitiesPage {
   private readonly router = inject(Router);
   protected readonly creating = signal(false);
   protected readonly identities = httpResource<Identity[]>(() => '/api/identities');
+
+  protected name(id: string): string {
+    const all = this.identities.hasValue() ? this.identities.value() : [];
+    const i = all.find((x) => x.id === id);
+    return i ? `${i.givenName} ${i.familyName}` : id;
+  }
 
   protected created(i: Identity): void {
     this.router.navigate(['/identities', i.id]);

@@ -6,6 +6,7 @@ import { Api, describeError } from '../api/api';
 import {
   Application,
   EmploymentStatus,
+  IdentityKind,
   Policy,
   PolicyInput,
   Role,
@@ -32,10 +33,11 @@ interface Proposal {
       }
     </div>
     <p class="muted">
-      A policy matches when it is enabled, the identity is <strong>active</strong>, and every
-      populated condition equals the identity's attribute (case-insensitive). Matching policies
-      grant roles; roles grant entitlements in applications. Entitlements from several roles on one
-      application are merged. Every change is previewed (what-if simulation) before it is saved.
+      A policy matches when it is enabled, the identity is <strong>active</strong> (agents and
+      service accounts also need an active owner), and every populated condition equals the
+      identity's attribute (case-insensitive). Matching policies grant roles; roles grant
+      entitlements in applications. Entitlements from several roles on one application are merged.
+      Every change is previewed (what-if simulation) before it is saved.
     </p>
     @if (message()) {
       <p class="error">{{ message() }}</p>
@@ -49,6 +51,15 @@ interface Proposal {
           <label
             >Department (blank = any) <input formControlName="department" list="departments"
           /></label>
+          <label>
+            Identity kind
+            <select formControlName="kind">
+              <option value="">any</option>
+              <option value="human">human</option>
+              <option value="agent">agent</option>
+              <option value="service">service</option>
+            </select>
+          </label>
           <label>
             Employment status
             <select formControlName="employmentStatus">
@@ -151,6 +162,7 @@ interface Proposal {
             <th>Name</th>
             <th>Department</th>
             <th>Employment status</th>
+            <th>Kind</th>
             <th>Grants role</th>
             <th>Enabled</th>
           </tr>
@@ -161,6 +173,7 @@ interface Proposal {
               <td>{{ p.name }}</td>
               <td>{{ p.department || 'any' }}</td>
               <td>{{ p.employmentStatus || 'any' }}</td>
+              <td>{{ p.kind || 'any' }}</td>
               <td>
                 <span class="badge role">{{ roleName(p.roleId) }}</span>
               </td>
@@ -263,6 +276,7 @@ export class PoliciesPage {
     name: ['', Validators.required],
     department: [''],
     employmentStatus: ['active' as EmploymentStatus | ''],
+    kind: ['human' as IdentityKind | ''],
     roleId: ['', Validators.required],
   });
 
