@@ -238,3 +238,21 @@ export interface ApiError {
   error: string;
   fields?: Record<string, string>;
 }
+
+export interface OutboxEvent {
+  seq: number;
+  type: 'identity.changed' | 'catalog.changed';
+  identityId?: string;
+  status: 'pending' | 'processing' | 'done' | 'dead';
+  attempts: number;
+  nextAttemptAt: string;
+  lastError?: string;
+  createdAt: string;
+  processedAt?: string;
+}
+
+export interface OutboxResponse {
+  autoProvision: boolean;
+  counts: Record<OutboxEvent['status'], number>;
+  events: OutboxEvent[];
+}

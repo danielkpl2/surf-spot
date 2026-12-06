@@ -100,6 +100,13 @@ the retry request; actor and timestamp on each.
 Note: with the agent seeded, step 5's "Fail next write" fails Alice's deactivation; the agent's
 deactivation (the next write) succeeds. Retry then fixes Alice.
 
+## 11. Event-driven provisioning (optional, restart needed)
+
+Start with `AUTO_PROVISION=true make run`. Edit Alice (e.g. job title) and save — without
+clicking Provision, Company Portal updates within ~1 s. Click **Fail next write** on the client
+page with `{"count":2}` via curl, edit again: Operations → outbox shows the event retried with
+backoff and completed on a later attempt.
+
 ## Optional extras
 
 - **Drift**: `curl -s -XPATCH -H 'Authorization: Bearer surfspot-demo-token' -H 'Content-Type: application/scim+json' localhost:8081/scim/v2/Users/<id> -d '{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"active","value":true}]}'`

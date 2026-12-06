@@ -73,6 +73,27 @@ Properties: idempotent (a second run is a `noop`), self-healing for drift, safe 
 point, and no duplicate accounts (lookup by `externalId`, `409` handling, and an in-process
 mutex).
 
+## Event-driven provisioning
+
+```text
+HTTP change ──tx──▶ identities/policies/... + outbox_events (same transaction)
+                                   │ poll every 1 s (status=pending, next_attempt_at<=now)
+                                   ▼
+                    Worker: claim (UPDATE … RETURNING) → coalesce → reconcile
+                         ok → done   failed ops → pending, backoff 2 s·2ⁿ (≤60 s)   6th failure → dead
+```
+
+The outbox guarantees an event exists if and only if the change committed (no dual write).
+Claiming is an atomic status change; events left `processing` by a crash are released at start-up,
+so delivery is at-least-once, which is safe because reconciliation is idempotent. Events for the
+same identity in one batch are coalesced because reconciliation reads current state anyway.
+
+**Kafka mapping**: a relay would publish outbox rows to a topic keyed by identity ID (ordering per
+identity, parallelism across partitions); `catalog.changed` fans out to per-identity messages. A
+consumer group of provisioning workers calls `Worker.Handle` per message; retries move to a retry
+topic with delay, and `dead` becomes a dead-letter topic. Domain code (`Service.Provision`,
+`reconcile`) does not change.
+
 ## Design decisions
 
 - **Reconcile against live state, not the local cache**: costs one extra GET per application

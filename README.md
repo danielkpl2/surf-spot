@@ -36,7 +36,7 @@ another terminal `cd web && npm start` (Angular dev server on :4200, proxies `/a
 
 Configuration (environment variables, defaults in `.env.example`; `make` loads `.env` if
 present): `SCIM_TOKEN`, `PLATFORM_ADDR`, `PLATFORM_DB`, `CLIENT_ADDR`, `CLIENT_DB`,
-`CLIENT_BASE_URL`. The SCIM token is a demo-only value shared by both processes.
+`CLIENT_BASE_URL`, `AUTO_PROVISION` (run the outbox worker), `PLATFORM_DEBUG_ADDR` (pprof listener). The SCIM token is a demo-only value shared by both processes.
 
 ## Demo script
 
@@ -89,6 +89,12 @@ Full version with talking points and a curl-only variant: [docs/demo.md](docs/de
   then `create`, `update` (PATCH only differing attributes), `deactivate` (`active: false`), or
   `noop`. Each operation is persisted as pending before the target is called and then marked
   `succeeded`/`failed`. Re-running is safe; drift in the target is corrected.
+- **Event-driven provisioning** (opt-in, `AUTO_PROVISION=true`): identity, policy, role and SoD
+  changes write an `outbox_events` row in the same database transaction as the change. A
+  background worker (`internal/provisioning/worker.go`) polls due events, coalesces duplicates for
+  the same identity, reconciles, and on failure retries with exponential backoff (2 s doubling to
+  60 s); after 6 attempts the event is dead-lettered. The Operations page shows the outbox.
+  Synchronous **Provision** still works; both paths share one reconciliation function.
 - **Retry** marks the failed operation `superseded` and reconciles again with the *current*
   identity and policies — it never replays a stale request.
 - **Connector** (`internal/connector`): a protocol-neutral interface; the SCIM implementation
@@ -134,6 +140,7 @@ patch operations, the enterprise extension. This is SCIM-shaped, not certified c
 | `GET /api/operations?identityId=&status=&limit=` | operation log (newest first) |
 | `POST /api/operations/{id}/retry` | retry a failed operation (`409` if not failed) |
 | `GET /api/audit?entityType=&entityId=&limit=` | audit log (newest first) |
+| `GET /api/outbox?status=&limit=` | outbox events, counts per status, whether the worker is on |
 
 Errors are `{"error": "...", "fields": {...}}` with `400`/`404`/`409`/`500`. The audit actor
 comes from the `X-Actor` header (default `demo-user`).
@@ -172,8 +179,9 @@ Deliberate simplifications for the 1–2 day timebox:
 - **No authentication or authorisation** on the platform API or the client's `/admin/*`
   endpoints; actor names are self-declared. Local demo only.
 - **SCIM subset only** (above); one account per identity per application; no groups.
-- **Synchronous provisioning** inside the HTTP request, serialised by an in-process mutex;
-  no background worker, automatic retry or backoff (manual retry only).
+- **Provisioning is serialised by an in-process mutex** (HTTP requests and the worker); the
+  worker is a single in-process poller over SQLite, not a distributed queue. Without
+  `AUTO_PROVISION=true` there is no automatic retry (manual retry only).
 - **Audit log is application-level and append-only by convention**, not tamper-evident, and audit
   writes are not in the same database transaction as the change they describe.
 - **Reconciliation scope**: only applications where the identity has desired access or an

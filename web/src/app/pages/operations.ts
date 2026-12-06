@@ -3,7 +3,7 @@ import { DatePipe, JsonPipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Api, describeError } from '../api/api';
-import { Application, Identity, OpStatus, Operation } from '../api/models';
+import { Application, Identity, OpStatus, Operation, OutboxResponse } from '../api/models';
 
 @Component({
   selector: 'app-operations-page',
@@ -21,6 +21,80 @@ import { Application, Identity, OpStatus, Operation } from '../api/models';
         </select>
       </label>
     </div>
+    @if (outbox.hasValue()) {
+      @let ob = outbox.value();
+      <div class="card">
+        <strong>Event-driven provisioning:</strong>
+        @if (ob.autoProvision) {
+          <span class="badge succeeded">on</span> identity and policy changes are written to an
+          outbox in the same transaction and provisioned by a background worker (retries with
+          backoff, dead-letter after repeated failures).
+        } @else {
+          <span class="badge">off</span> changes are queued in the outbox but only provisioned on
+          demand. Start the platform with <code>AUTO_PROVISION=true</code> to enable the worker.
+        }
+        <div class="small">
+          Outbox: {{ ob.counts.pending }} pending · {{ ob.counts.done }} done ·
+          <span [class.error]="ob.counts.dead > 0">{{ ob.counts.dead }} dead</span>
+          <button class="small" (click)="outbox.reload()">Refresh</button>
+        </div>
+        @if (ob.events.length) {
+          <details>
+            <summary>recent events</summary>
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>When</th>
+                  <th>Event</th>
+                  <th>Identity</th>
+                  <th>Status</th>
+                  <th>Attempts</th>
+                  <th>Next attempt</th>
+                  <th>Last error</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (e of ob.events; track e.seq) {
+                  <tr>
+                    <td>{{ e.seq }}</td>
+                    <td>{{ e.createdAt | date: 'HH:mm:ss' }}</td>
+                    <td>{{ e.type }}</td>
+                    <td>
+                      @if (e.identityId) {
+                        <a [routerLink]="['/identities', e.identityId]">{{
+                          identityName(e.identityId)
+                        }}</a>
+                      } @else {
+                        <span class="muted">all identities</span>
+                      }
+                    </td>
+                    <td>
+                      <span
+                        class="badge"
+                        [class]="
+                          e.status === 'dead'
+                            ? 'failed'
+                            : e.status === 'done'
+                              ? 'succeeded'
+                              : 'pending'
+                        "
+                        >{{ e.status }}</span
+                      >
+                    </td>
+                    <td>{{ e.attempts }}</td>
+                    <td>
+                      {{ e.status === 'pending' ? (e.nextAttemptAt | date: 'HH:mm:ss') : '' }}
+                    </td>
+                    <td class="error small">{{ e.lastError }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </details>
+        }
+      </div>
+    }
     @if (message()) {
       <p class="error">{{ message() }}</p>
     }
@@ -100,6 +174,7 @@ export class OperationsPage {
     return s ? `/api/operations?status=${s}` : '/api/operations';
   });
   private readonly identities = httpResource<Identity[]>(() => '/api/identities');
+  protected readonly outbox = httpResource<OutboxResponse>(() => '/api/outbox?limit=20');
   private readonly apps = httpResource<Application[]>(() => '/api/applications');
   private readonly identityNames = computed(
     () =>
@@ -135,6 +210,7 @@ export class OperationsPage {
     } finally {
       this.busy.set(false);
       this.operations.reload();
+      this.outbox.reload();
     }
   }
 }
