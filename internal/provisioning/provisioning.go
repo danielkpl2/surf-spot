@@ -110,9 +110,24 @@ func RegisterMetrics(reg *obs.Registry) {
 	reg.Counter(MetricOperations, "Provisioning operations by operation type and final status.", "operation", "status")
 }
 
+// Decider makes policy decisions: in-process by default (LocalDecider), or
+// a remote policy decision service (internal/pdp).
+type Decider interface {
+	Decide(ctx context.Context, cat access.Catalog, idents []identity.Identity) ([]access.Decision, error)
+}
+
+// LocalDecider evaluates policies in-process.
+type LocalDecider struct{}
+
+func (LocalDecider) Decide(_ context.Context, cat access.Catalog, idents []identity.Identity) ([]access.Decision, error) {
+	return access.Decide(cat, idents), nil
+}
+
 type Service struct {
 	// Metrics, if set, records operation outcomes.
 	Metrics *obs.Registry
+	// Decider makes policy decisions; NewService sets LocalDecider.
+	Decider Decider
 
 	store     Store
 	connectFn ConnectorFor
@@ -122,7 +137,7 @@ type Service struct {
 }
 
 func NewService(store Store, connectFn ConnectorFor) *Service {
-	return &Service{store: store, connectFn: connectFn}
+	return &Service{store: store, connectFn: connectFn, Decider: LocalDecider{}}
 }
 
 // Result summarises one provisioning run for an identity.
@@ -211,9 +226,17 @@ func (s *Service) ProvisionAll(ctx context.Context, actor string) (BatchResult, 
 	for i := range idents {
 		byID[idents[i].ID] = &idents[i]
 	}
+	inputs := make([]stateInput, len(idents))
+	for i, ident := range idents {
+		inputs[i] = stateInput{ident: ident, owner: byID[ident.OwnerID], links: byIdentity[ident.ID]}
+	}
+	sts, err := s.states(ctx, cat, inputs) // one policy-engine call for everyone
+	if err != nil {
+		return BatchResult{}, err
+	}
 	out := BatchResult{Identities: len(idents), Counts: map[OpType]int{}, Results: []Result{}}
-	for _, ident := range idents {
-		res, err := s.provisionState(ctx, actor, cat.state(ident, byID[ident.OwnerID], byIdentity[ident.ID]))
+	for _, st := range sts {
+		res, err := s.provisionState(ctx, actor, st)
 		if err != nil {
 			return out, err
 		}
@@ -344,9 +367,8 @@ type state struct {
 
 // catalog is the policy configuration shared by every identity in a run.
 type catalog struct {
-	engine *access.Engine
-	apps   map[string]access.Application
-	rules  []access.SoDRule
+	cat  access.Catalog
+	apps map[string]access.Application
 }
 
 func (s *Service) loadCatalog(ctx context.Context) (*catalog, error) {
@@ -366,23 +388,49 @@ func (s *Service) loadCatalog(ctx context.Context) (*catalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &catalog{engine: access.NewEngine(policies, grants), apps: map[string]access.Application{}, rules: rules}
+	c := &catalog{cat: access.Catalog{Policies: policies, Grants: grants, Rules: rules}, apps: map[string]access.Application{}}
 	for _, a := range apps {
 		c.apps[a.ID] = a
 	}
 	return c, nil
 }
 
-// state evaluates ident's desired access. A non-human identity is evaluated as
-// inactive unless its owner is active (identity.Effective).
-func (c *catalog) state(ident identity.Identity, owner *identity.Identity, links []Account) *state {
-	st := &state{ident: ident, apps: c.apps, links: map[string]Account{}}
-	st.roles, st.desired = c.engine.Calculate(identity.Effective(ident, owner))
-	st.violations = access.CheckSoD(st.desired, c.rules)
-	for _, l := range links {
-		st.links[l.ApplicationID] = l
+type stateInput struct {
+	ident identity.Identity
+	owner *identity.Identity
+	links []Account
+}
+
+// states asks the Decider for every input in one call. A non-human identity
+// is evaluated as inactive unless its owner is active (identity.Effective).
+func (s *Service) states(ctx context.Context, c *catalog, inputs []stateInput) ([]*state, error) {
+	effective := make([]identity.Identity, len(inputs))
+	for i, in := range inputs {
+		effective[i] = identity.Effective(in.ident, in.owner)
 	}
-	return st
+	decisions, err := s.Decider.Decide(ctx, c.cat, effective)
+	if err != nil {
+		return nil, err
+	}
+	if len(decisions) != len(inputs) {
+		return nil, fmt.Errorf("%w: policy engine returned %d decisions for %d identities", apperr.ErrUnavailable, len(decisions), len(inputs))
+	}
+	out := make([]*state, len(inputs))
+	for i, in := range inputs {
+		d := decisions[i]
+		if d.IdentityID != in.ident.ID {
+			return nil, fmt.Errorf("%w: policy engine decision order mismatch", apperr.ErrUnavailable)
+		}
+		if d.Desired == nil {
+			d.Desired = map[string]access.Desired{}
+		}
+		st := &state{ident: in.ident, apps: c.apps, links: map[string]Account{}, roles: d.Roles, desired: d.Desired, violations: d.Violations}
+		for _, l := range in.links {
+			st.links[l.ApplicationID] = l
+		}
+		out[i] = st
+	}
+	return out, nil
 }
 
 func (s *Service) load(ctx context.Context, identityID string) (*state, error) {
@@ -408,7 +456,11 @@ func (s *Service) load(ctx context.Context, identityID string) (*state, error) {
 			owner = &o
 		}
 	}
-	return cat.state(ident, owner, links), nil
+	sts, err := s.states(ctx, cat, []stateInput{{ident: ident, owner: owner, links: links}})
+	if err != nil {
+		return nil, err
+	}
+	return sts[0], nil
 }
 
 // candidates are enabled applications where the identity has desired access

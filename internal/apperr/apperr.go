@@ -13,6 +13,8 @@ import (
 var (
 	ErrNotFound = errors.New("not found")
 	ErrConflict = errors.New("conflict")
+	// ErrUnavailable: a dependency (e.g. the policy decision service) is down.
+	ErrUnavailable = errors.New("dependency unavailable")
 )
 
 // Validation reports invalid input, keyed by field name.

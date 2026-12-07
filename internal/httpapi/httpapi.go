@@ -444,6 +444,9 @@ func (a *API) fail(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusNotFound, errorBody{Error: err.Error()})
 	case errors.Is(err, apperr.ErrConflict):
 		writeJSON(w, http.StatusConflict, errorBody{Error: err.Error()})
+	case errors.Is(err, apperr.ErrUnavailable):
+		a.log.Warn("dependency unavailable", "err", err)
+		writeJSON(w, http.StatusServiceUnavailable, errorBody{Error: err.Error()})
 	default:
 		a.log.Error("request failed", "err", err)
 		writeJSON(w, http.StatusInternalServerError, errorBody{Error: "internal error"})
