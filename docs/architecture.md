@@ -73,6 +73,24 @@ Properties: idempotent (a second run is a `noop`), self-healing for drift, safe 
 point, and no duplicate accounts (lookup by `externalId`, `409` handling, and an in-process
 mutex).
 
+## Policy decision service
+
+`cmd/policy-engine` is the first piece split out, chosen because evaluation is already pure
+(`access.Decide`): it holds no state, so requests carry the catalog (policies, grants, SoD rules)
+and the identities, and any replica can answer. The platform depends on the
+`provisioning.Decider` interface — `LocalDecider` in-process or `pdp.Client` over HTTP — so
+the split changed no domain logic. Owner-dependent status (`identity.Effective`) is resolved by
+the platform before the call, keeping the engine free of directory lookups.
+
+Failure mode: transport errors, non-200s and malformed responses map to `apperr.ErrUnavailable`
+→ HTTP 503 / worker retry with backoff. Provisioning never proceeds without a decision.
+
+Observed in kind: the Service load-balances per TCP connection, and the platform's HTTP client
+reuses keep-alive connections, so one platform pod tends to talk to one engine replica. Real
+spreading needs L7 balancing (service mesh, gRPC with client-side balancing, or a headless Service
+with a resolver) — or more platform replicas. A production engine would also cache compiled
+catalogs by version instead of receiving the full catalog per request.
+
 ## Event-driven provisioning
 
 ```text

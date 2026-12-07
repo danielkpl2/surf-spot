@@ -48,6 +48,8 @@ spec:
               value: http://localhost:8081/
             - name: AUTO_PROVISION
               value: "true"
+            - name: POLICY_ENGINE_URL
+              value: http://policy-engine.surfspot.svc.cluster.local:8082
           envFrom:
             - secretRef:
                 name: scim-token

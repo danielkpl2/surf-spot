@@ -17,6 +17,14 @@ services:
       - client-data:/data
     restart: unless-stopped
 
+  policy-engine:
+    build:
+      context: .
+      target: policy-engine
+    image: surfspot-policy-engine:local
+    # Stateless: scale with `docker compose up -d --scale policy-engine=3`.
+    restart: unless-stopped
+
   platform:
     build:
       context: .
@@ -29,12 +37,15 @@ services:
       # Browser-facing URL of the client's own page (for links in the dashboard).
       CLIENT_CONSOLE_URL: http://localhost:8081/
       AUTO_PROVISION: ${AUTO_PROVISION:-false}
+      POLICY_ENGINE_URL: http://policy-engine:8082
     ports:
       - "8080:8080"
     volumes:
       - platform-data:/data
     depends_on:
       simulated-client:
+        condition: service_healthy
+      policy-engine:
         condition: service_healthy
     restart: unless-stopped
 

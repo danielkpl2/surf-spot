@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
-# Multi-stage build for both services. Targets:
+# Multi-stage build for all services. Targets:
 #   docker build --target platform -t surfspot-platform .
 #   docker build --target simulated-client -t surfspot-simulated-client .
+#   docker build --target policy-engine -t surfspot-policy-engine .
 
 # --- UI build -----------------------------------------------------------------
 FROM node:26.14.0-alpine AS ui
@@ -21,6 +22,7 @@ COPY --from=ui /src/web/dist/browser ./web/dist/browser
 ENV CGO_ENABLED=0
 RUN go build -trimpath -ldflags="-s -w" -o /out/platform ./cmd/platform && \
     go build -trimpath -ldflags="-s -w" -o /out/simulated-client ./cmd/simulated-client && \
+    go build -trimpath -ldflags="-s -w" -o /out/policy-engine ./cmd/policy-engine && \
     go build -trimpath -ldflags="-s -w" -o /out/healthcheck ./cmd/healthcheck && \
     mkdir -p /out/data
 
@@ -45,3 +47,10 @@ EXPOSE 8081
 VOLUME /data
 HEALTHCHECK --interval=10s --timeout=3s --retries=3 CMD ["healthcheck", "http://127.0.0.1:8081/metrics"]
 ENTRYPOINT ["simulated-client"]
+
+FROM runtime-base AS policy-engine
+COPY --from=build /out/policy-engine /usr/local/bin/policy-engine
+ENV POLICY_ENGINE_ADDR=:8082
+EXPOSE 8082
+HEALTHCHECK --interval=10s --timeout=3s --retries=3 CMD ["healthcheck", "http://127.0.0.1:8082/healthz"]
+ENTRYPOINT ["policy-engine"]

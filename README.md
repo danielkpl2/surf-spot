@@ -44,7 +44,8 @@ Kubernetes (kind): `make kind-up` creates a kind cluster, loads the images and a
 (SQLite on a PVC), NodePort Services published on localhost:8080/8081, a generated Secret for the
 SCIM token, readiness/liveness probes, resource requests/limits, non-root + read-only root
 filesystem + dropped capabilities. The platform reaches the client via cluster DNS and runs the
-outbox worker (`AUTO_PROVISION=true`). `make kind-down` deletes the cluster.
+outbox worker (`AUTO_PROVISION=true`); the stateless `policy-engine` runs with 2 replicas behind a
+ClusterIP Service. `make kind-down` deletes the cluster.
 
 UI development: `make build`, start `./bin/simulated-client` and `./bin/platform`, then in
 another terminal `cd web && npm start` (Angular dev server on :4200, proxies `/api` to :8080).
@@ -115,6 +116,12 @@ Full version with talking points and a curl-only variant: [docs/demo.md](docs/de
   so one ID traces a provisioning run across both services (worker runs use `evt-<seq>-<attempt>`).
   `GET /metrics` (Prometheus text format) on both services: HTTP requests/latency by route
   pattern, SCIM latency by method/status, provisioning outcomes, outbox depth.
+- **Policy decision service** (`cmd/policy-engine`, `internal/pdp`): the policy engine can run
+  as a separate, stateless microservice. With `POLICY_ENGINE_URL` set, the platform sends the
+  policy catalog plus the (owner-adjusted) identities to `POST /v1/decisions` and gets back roles,
+  desired access and SoD violations; batch provisioning sends everyone in one request (split at
+  5000). If the engine is down, provisioning fails with `503` (and the worker retries) rather than
+  acting on missing decisions. Compose and Kubernetes run it by default (2 replicas in kind).
 - **Retry** marks the failed operation `superseded` and reconciles again with the *current*
   identity and policies — it never replays a stale request.
 - **Connector** (`internal/connector`): a protocol-neutral interface; the SCIM implementation
@@ -176,6 +183,9 @@ curl -s -H 'Authorization: Bearer surfspot-demo-token' localhost:8081/scim/v2/Us
 
 ```text
 cmd/platform, cmd/simulated-client   entry points (graceful shutdown, env config)
+cmd/policy-engine, internal/pdp      stateless policy decision service + client
+cmd/healthcheck                      container healthcheck binary (distroless has no curl)
+deploy/k8s, deploy/kind              Kubernetes manifests (kustomize), kind cluster config
 internal/identity                    identities: validation, service, audit events
 internal/policy, internal/access     roles, policy evaluator, applications, desired access
 internal/provisioning                reconciliation, operation log, retry, access view

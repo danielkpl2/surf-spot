@@ -9,6 +9,7 @@ labels:
 resources:
   - namespace.yaml
   - simulated-client.yaml
+  - policy-engine.yaml
   - platform.yaml
 secretGenerator:
   # Demo-only token shared by both services. In a real cluster this would come

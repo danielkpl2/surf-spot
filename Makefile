@@ -61,10 +61,11 @@ KIND_CLUSTER ?= surfspot
 kind-up:
 	kind get clusters | grep -qx $(KIND_CLUSTER) || kind create cluster --name $(KIND_CLUSTER) --config deploy/kind/cluster.yaml
 	docker compose build
-	kind load docker-image surfspot-platform:local surfspot-simulated-client:local --name $(KIND_CLUSTER)
+	kind load docker-image surfspot-platform:local surfspot-simulated-client:local surfspot-policy-engine:local --name $(KIND_CLUSTER)
 	kubectl --context kind-$(KIND_CLUSTER) apply -k deploy/k8s
-	kubectl --context kind-$(KIND_CLUSTER) -n surfspot rollout restart deploy/simulated-client deploy/platform
+	kubectl --context kind-$(KIND_CLUSTER) -n surfspot rollout restart deploy/simulated-client deploy/policy-engine deploy/platform
 	kubectl --context kind-$(KIND_CLUSTER) -n surfspot rollout status deploy/simulated-client --timeout=120s
+	kubectl --context kind-$(KIND_CLUSTER) -n surfspot rollout status deploy/policy-engine --timeout=120s
 	kubectl --context kind-$(KIND_CLUSTER) -n surfspot rollout status deploy/platform --timeout=120s
 	@echo "Platform http://localhost:8080 · client http://localhost:8081"
 
