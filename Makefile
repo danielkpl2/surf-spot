@@ -1,4 +1,4 @@
-.PHONY: build ui run test test-go test-web fmt reset-demo docker-up docker-down docker-reset
+.PHONY: build ui run test test-go test-web fmt reset-demo docker-up docker-down docker-reset kind-up kind-down
 
 # Load .env if present (demo defaults are built into the binaries otherwise).
 ifneq (,$(wildcard .env))
@@ -52,3 +52,20 @@ docker-down:
 # Remove the containers and their data volumes (re-seeds on next docker-up).
 docker-reset:
 	docker compose down -v
+
+# Kubernetes on kind (needs Docker/Colima, kind, kubectl). Publishes localhost:8080/8081,
+# so stop docker compose first.
+KIND_CLUSTER ?= surfspot
+
+kind-up:
+	kind get clusters | grep -qx $(KIND_CLUSTER) || kind create cluster --name $(KIND_CLUSTER) --config deploy/kind/cluster.yaml
+	docker compose build
+	kind load docker-image surfspot-platform:local surfspot-simulated-client:local --name $(KIND_CLUSTER)
+	kubectl --context kind-$(KIND_CLUSTER) apply -k deploy/k8s
+	kubectl --context kind-$(KIND_CLUSTER) -n surfspot rollout restart deploy/simulated-client deploy/platform
+	kubectl --context kind-$(KIND_CLUSTER) -n surfspot rollout status deploy/simulated-client --timeout=120s
+	kubectl --context kind-$(KIND_CLUSTER) -n surfspot rollout status deploy/platform --timeout=120s
+	@echo "Platform http://localhost:8080 · client http://localhost:8081"
+
+kind-down:
+	kind delete cluster --name $(KIND_CLUSTER)

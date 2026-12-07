@@ -39,6 +39,13 @@ client to be healthy). `make docker-down` stops them; `make docker-reset` also d
 client at `http://simulated-client:8081/scim/v2`; `CLIENT_CONSOLE_URL` keeps dashboard links
 pointing at `http://localhost:8081/`.
 
+Kubernetes (kind): `make kind-up` creates a kind cluster, loads the images and applies
+`deploy/k8s` (kustomize): namespace, Deployments with `Recreate` strategy and one replica each
+(SQLite on a PVC), NodePort Services published on localhost:8080/8081, a generated Secret for the
+SCIM token, readiness/liveness probes, resource requests/limits, non-root + read-only root
+filesystem + dropped capabilities. The platform reaches the client via cluster DNS and runs the
+outbox worker (`AUTO_PROVISION=true`). `make kind-down` deletes the cluster.
+
 UI development: `make build`, start `./bin/simulated-client` and `./bin/platform`, then in
 another terminal `cd web && npm start` (Angular dev server on :4200, proxies `/api` to :8080).
 
