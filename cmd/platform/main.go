@@ -18,6 +18,7 @@ import (
 	"github.com/danielkpl2/surf-spot/internal/httpapi"
 	"github.com/danielkpl2/surf-spot/internal/identity"
 	"github.com/danielkpl2/surf-spot/internal/obs"
+	"github.com/danielkpl2/surf-spot/internal/pdp"
 	"github.com/danielkpl2/surf-spot/internal/provisioning"
 	"github.com/danielkpl2/surf-spot/internal/storage/sqlite"
 	"github.com/danielkpl2/surf-spot/migrations"
@@ -77,6 +78,11 @@ func run(log *slog.Logger) error {
 	}
 	prov := provisioning.NewService(store, connectFn)
 	prov.Metrics = metrics
+	if url := os.Getenv("POLICY_ENGINE_URL"); url != "" {
+		// Policy decisions come from the separate policy-engine service.
+		prov.Decider = pdp.NewClient(url, nil)
+		log.Info("using remote policy engine", "url", url)
+	}
 	api := httpapi.New(store, identity.NewService(store), prov, log)
 	mux := http.NewServeMux()
 	api.Routes(mux)

@@ -9,6 +9,7 @@ endif
 build:
 	go build -o bin/platform ./cmd/platform
 	go build -o bin/simulated-client ./cmd/simulated-client
+	go build -o bin/policy-engine ./cmd/policy-engine
 
 # Build the Angular UI into web/dist/browser (embedded by the platform binary).
 ui:
